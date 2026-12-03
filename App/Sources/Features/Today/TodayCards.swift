@@ -405,7 +405,8 @@ struct TodayEntryCard: View {
                      kind: entry.kindRaw.flatMap { FoodKind(rawValue: $0) },
                      size: TodayTimelineMetrics.cardIconSize,
                      placeholder: FoodIconView.placeholderSymbol(for: entry.source),
-                     name: entry.name)
+                     name: entry.name,
+                     overrideKey: "\(entry.source.rawValue):\(entry.ref ?? entry.name)") // == FoodItem.id
     }
 
     private func detailText(_ nutrients: NutrientValues) -> Text {

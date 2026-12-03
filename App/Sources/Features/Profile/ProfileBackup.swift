@@ -19,6 +19,8 @@ struct ProfileBackup: Codable {
     var exceptions: [Exception]
     /// Coaching history: weekly check-ins and program changes (absent before coaching).
     var checkIns: [CheckIn]
+    /// Icons picked by hand (`FoodIconOverrides`): FoodItem.id -> Fluent Emoji name.
+    var iconOverrides: [String: String] = [:]
 
     var healthDays: [Health] = []
     var programPreferences: ProgramPreferences?
@@ -204,8 +206,9 @@ struct ProfileBackup: Codable {
     init(version: Int = ProfileBackup.currentVersion, app: String = "Assiette", exportedAt: Date = .now,
          entries: [Entry] = [], weights: [Weight] = [], water: [Water] = [],
          customFoods: [Custom] = [], favorites: [Favorite] = [], profile: Profile? = nil,
-         exceptions: [Exception] = [], checkIns: [CheckIn] = [])
+         exceptions: [Exception] = [], checkIns: [CheckIn] = [], iconOverrides: [String: String] = [:])
     {
+        self.iconOverrides = iconOverrides
         self.version = version
         self.app = app
         self.exportedAt = exportedAt
@@ -222,6 +225,7 @@ struct ProfileBackup: Codable {
     private enum CodingKeys: String, CodingKey {
         case version, app, exportedAt, entries, weights, water, customFoods, favorites, profile
         case exceptions, checkIns, healthDays, programPreferences, weekdayCalorieTargets, settings
+        case iconOverrides
     }
 
     /// Lenient decoding: missing arrays are treated as empty.
@@ -243,6 +247,7 @@ struct ProfileBackup: Codable {
         // Coaching data is optional and must never make an otherwise valid backup unreadable.
         exceptions = (try? c.decodeIfPresent([Exception].self, forKey: .exceptions)) ?? []
         checkIns = (try? c.decodeIfPresent([CheckIn].self, forKey: .checkIns)) ?? []
+        iconOverrides = (try? c.decodeIfPresent([String: String].self, forKey: .iconOverrides)) ?? [:]
     }
 
     var isEmpty: Bool {
@@ -384,6 +389,7 @@ enum ProfileBackupService {
                                   proteinTarget: r.proteinTarget, carbsTarget: r.carbsTarget,
                                   fatTarget: r.fatTarget)
         }
+        backup.iconOverrides = FoodIconOverrides.shared.map
         return backup
     }
 
@@ -666,6 +672,10 @@ enum ProfileBackupService {
             result.profileRestored = true
         }
 
+        if mode == .replace || !backup.iconOverrides.isEmpty {
+            FoodIconOverrides.shared.restore(backup.iconOverrides, replace: mode == .replace)
+        }
+
         try context.save()
         if mode == .replace || result.profileRestored {
             backup.programPreferences?.save()
@@ -737,6 +747,7 @@ enum ProfileBackupService {
         UserDefaults.standard.removeObject(forKey: CoachingSettings.collaborativeKey)
         UserDefaults.standard.removeObject(forKey: WeekdayCalorieTargets.storageKey)
         UserDefaults.standard.removeObject(forKey: ProgramPreferences.storageKey)
+        FoodIconOverrides.shared.removeAll()
         HealthImport.disconnect()
 
         let store = UserDefaults.standard

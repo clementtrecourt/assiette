@@ -20,6 +20,8 @@ struct FoodIconView: View {
     private let kind: FoodKind?
     private let size: CGFloat
     private let placeholder: String?
+    /// `FoodItem.id` of the food: looks up the icon the user picked (`FoodIconOverrides`).
+    private let overrideKey: String?
 
     @Environment(\.displayScale) private var displayScale
     @State private var loadedImage: UIImage?
@@ -27,15 +29,17 @@ struct FoodIconView: View {
     @State private var loadedKey: String?
 
     init(icon: String?, kind: FoodKind?, size: CGFloat = 40) {
-        self.init(icon: icon, foodId: nil, kind: kind, size: size, placeholder: nil)
+        self.init(icon: icon, foodId: nil, kind: kind, size: size, placeholder: nil, overrideKey: nil)
     }
 
     /// - Parameters:
     ///   - name: display name, matched with `FoodEmojiMatcher` when the food is not from the
     ///     bundled dataset (`foodId == nil`) and no `fluent` is given (custom foods, quick adds).
     ///   - fluent: Fluent Emoji name already known (e.g. `FoodItem.fluent`).
+    ///   - overrideKey: `FoodItem.id`, for the icon the user picked by hand (wins over all).
     init(icon: String?, foodId: Int64?, kind: FoodKind?, size: CGFloat = 40, placeholder: String? = nil,
-         name: String? = nil, fluent: String? = nil) {
+         name: String? = nil, fluent: String? = nil, overrideKey: String?) {
+        self.overrideKey = overrideKey
         self.icon = (icon?.isEmpty ?? true) ? nil : icon
         if let fluent, !fluent.isEmpty {
             self.fluent = fluent
@@ -57,7 +61,8 @@ struct FoodIconView: View {
                   size: size,
                   placeholder: FoodIconView.placeholderSymbol(for: item.source),
                   name: item.name,
-                  fluent: item.fluent)
+                  fluent: item.fluent,
+                  overrideKey: item.id)
     }
 
     /// Symbol for items without a kind (custom foods, Open Food Facts, quick adds).
@@ -80,7 +85,7 @@ struct FoodIconView: View {
 
     /// Identity of the image to show: changes when the row is reused for another food.
     private var taskKey: String {
-        "\(icon ?? "")|\(fluent ?? "")|\(foodId.map { String($0) } ?? "")|\(pixelSide)"
+        "\(manualFluent ?? "")|\(icon ?? "")|\(fluent ?? "")|\(foodId.map { String($0) } ?? "")|\(pixelSide)"
     }
 
     /// Names known synchronously from the database cache (only looked up when `icon` is nil).
@@ -89,9 +94,16 @@ struct FoodIconView: View {
         return FoodIconLoader.cachedIconNames(forFoodId: foodId)
     }
 
+    /// Icon picked by hand for this food (observed: views update as soon as it changes).
+    private var manualFluent: String? {
+        guard let overrideKey else { return nil }
+        return FoodIconOverrides.shared.icon(for: overrideKey)
+    }
+
     /// Bundled Fluent Emoji to show, if any (asset checked, so a stale name falls through).
     private var displayedFluent: String? {
         var candidates: [String] = []
+        if let manualFluent { candidates.append(manualFluent) }
         if let fluent { candidates.append(fluent) }
         if let name = cachedNames?.fluent { candidates.append(name) }
         if loadedKey == taskKey, let name = loadedFluent { candidates.append(name) }
@@ -343,6 +355,14 @@ enum FoodEmojiMatcher {
 
     /// Every icon a rule can return (tests check that each one is bundled).
     static var allIcons: Set<String> { Set(rules.map(\.icon)) }
+
+    /// Rule icons in rule order (may repeat; the icon picker de-duplicates).
+    static var ruleIcons: [String] { rules.map(\.icon) }
+
+    /// icon -> every head word of its rules (icon picker search).
+    static let ruleWords: [String: [String]] = rules.reduce(into: [:]) { result, rule in
+        result[rule.icon, default: []] += rule.heads.flatMap { $0 }
+    }
 
     // MARK: Normalisation
 

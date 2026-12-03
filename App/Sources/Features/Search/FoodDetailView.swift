@@ -126,7 +126,7 @@ struct FoodDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
-                FoodIconView(item: item, size: 56)
+                EditableFoodIcon(item: item, size: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name)
                         .font(Theme.title)

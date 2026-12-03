@@ -448,7 +448,7 @@ struct AddEntrySheet: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            FoodIconView(item: item, size: 44)
+            EditableFoodIcon(item: item, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .font(Theme.font(17, .bold, relativeTo: .headline))
