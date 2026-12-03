@@ -217,6 +217,24 @@ struct ProgramPreferences: Codable, Equatable, Sendable {
     static let storageKey = "program.preferences"
     static let shiftChoices: [Double] = [10, 20, 30]
 
+    private enum CodingKeys: String, CodingKey {
+        case collaborativeSplit, diet, floor, training, distribution, highDays, shiftPercent, protein
+    }
+
+    /// Same as the synthesized encoding, but `highDays` sorted: a Set's order changes from one
+    /// instance to the next, and the server sync compares archives byte for byte.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(collaborativeSplit, forKey: .collaborativeSplit)
+        try c.encode(diet, forKey: .diet)
+        try c.encode(floor, forKey: .floor)
+        try c.encode(training, forKey: .training)
+        try c.encode(distribution, forKey: .distribution)
+        try c.encode(highDays.sorted(), forKey: .highDays)
+        try c.encode(shiftPercent, forKey: .shiftPercent)
+        try c.encode(protein, forKey: .protein)
+    }
+
     static var current: ProgramPreferences {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               var decoded = try? JSONDecoder().decode(ProgramPreferences.self, from: data)
