@@ -21,6 +21,14 @@ final class FoodIconOverrides {
 
     func icon(for key: String) -> String? { map[key] }
 
+    /// Prefix of a choice that is an OpenNutrition illustration (CDN basename), not a Fluent Emoji.
+    nonisolated static let illustrationPrefix = "on:"
+
+    /// Illustration basename of a choice, nil for a Fluent Emoji.
+    nonisolated static func illustration(_ choice: String) -> String? {
+        choice.hasPrefix(illustrationPrefix) ? String(choice.dropFirst(illustrationPrefix.count)) : nil
+    }
+
     /// nil removes the choice (back to the automatic icon).
     func set(_ icon: String?, for key: String) {
         if let icon, !icon.isEmpty { map[key] = icon } else { map[key] = nil }
@@ -47,14 +55,18 @@ final class FoodIconOverrides {
     }
 }
 
-/// Sheet listing every bundled Fluent Emoji, searchable in French and English.
-/// "Automatique" removes the manual choice.
+/// Sheet listing every bundled Fluent Emoji (searchable in French and English) and the
+/// OpenNutrition illustrations (~12k, found through the food database search: suggestions for
+/// the food's own name when the field is empty). "Auto" removes the manual choice.
 struct FoodIconPickerSheet: View {
     let item: FoodItem
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var picks = 0
+    /// OpenNutrition illustration basenames for the current query (or the food's name).
+    @State private var illustrations: [String] = []
+    @State private var illustrationsQuery: String?
 
     private var current: String? { FoodIconOverrides.shared.icon(for: item.id) }
 
@@ -81,6 +93,44 @@ struct FoodIconPickerSheet: View {
                     if query.isEmpty {
                         automaticTile
                     }
+                    if !illustrations.isEmpty {
+                        Section {
+                            ForEach(illustrations, id: \.self) { name in
+                                illustrationTile(name)
+                            }
+                        } header: {
+                            sectionTitle(query.isEmpty ? "Suggestions" : "Illustrations")
+                        }
+                    }
+                    if !icons.isEmpty {
+                        Section {
+                            iconTiles
+                        } header: {
+                            sectionTitle("Icônes")
+                        }
+                    }
+                }
+                .padding(16)
+                if icons.isEmpty && illustrations.isEmpty && illustrationsQuery == query {
+                    Text("Aucune icône pour « \(query) »")
+                        .font(Theme.callout)
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.top, 24)
+                }
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .task(id: query) {
+            await loadIllustrations(for: query)
+        }
+        .sensoryFeedback(.selection, trigger: picks)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.raised)
+        .presentationCornerRadius(22)
+    }
+
+    private var iconTiles: some View {
                     ForEach(icons, id: \.self) { icon in
                         Button {
                             choose(icon)
@@ -95,22 +145,60 @@ struct FoodIconPickerSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(icon.replacingOccurrences(of: "_", with: " "))
                     }
-                }
-                .padding(16)
-                if icons.isEmpty {
-                    Text("Aucune icône pour « \(query) »")
-                        .font(Theme.callout)
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.top, 24)
-                }
-            }
-            .scrollDismissesKeyboard(.immediately)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(Theme.font(13, .semibold, relativeTo: .footnote))
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+    }
+
+    private func illustrationTile(_ name: String) -> some View {
+        let choice = FoodIconOverrides.illustrationPrefix + name
+        return Button {
+            choose(choice)
+        } label: {
+            FoodIconView(icon: name, kind: nil, size: 44)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(tileBackground(selected: current == choice))
         }
-        .sensoryFeedback(.selection, trigger: picks)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.readableName(name))
+    }
+
+    /// "grilled_salmon_fillet_aB3xYz" -> "grilled salmon fillet".
+    static func readableName(_ basename: String) -> String {
+        var parts = basename.split(separator: "_")
+        if parts.count > 1 { parts.removeLast() }
+        return parts.joined(separator: " ")
+    }
+
+    /// Distinct illustrations of the foods matching the query (or the food's own name when the
+    /// field is empty), branded products left out (they have none).
+    private func loadIllustrations(for text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty {
+            try? await Task.sleep(for: .milliseconds(180)) // debounce typing
+            if Task.isCancelled { return }
+        }
+        let search = trimmed.isEmpty ? item.name : trimmed
+        let foods = await FoodDatabase.shared.searchAsync(search, kinds: [.everyday, .prepared, .restaurant],
+                                                           limit: 300)
+        if Task.isCancelled { return }
+        var seen = Set<String>()
+        var names: [String] = []
+        if let mine = current.flatMap(FoodIconOverrides.illustration), trimmed.isEmpty {
+            seen.insert(mine)
+            names.append(mine)
+        }
+        for food in foods {
+            if let icon = food.icon, seen.insert(icon).inserted { names.append(icon) }
+            if names.count >= 120 { break }
+        }
+        illustrations = names
+        illustrationsQuery = text
     }
 
     private var searchField: some View {

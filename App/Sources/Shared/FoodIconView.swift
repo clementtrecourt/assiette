@@ -85,7 +85,7 @@ struct FoodIconView: View {
 
     /// Identity of the image to show: changes when the row is reused for another food.
     private var taskKey: String {
-        "\(manualFluent ?? "")|\(icon ?? "")|\(fluent ?? "")|\(foodId.map { String($0) } ?? "")|\(pixelSide)"
+        "\(manualChoice ?? "")|\(icon ?? "")|\(fluent ?? "")|\(foodId.map { String($0) } ?? "")|\(pixelSide)"
     }
 
     /// Names known synchronously from the database cache (only looked up when `icon` is nil).
@@ -94,14 +94,25 @@ struct FoodIconView: View {
         return FoodIconLoader.cachedIconNames(forFoodId: foodId)
     }
 
-    /// Icon picked by hand for this food (observed: views update as soon as it changes).
-    private var manualFluent: String? {
+    /// Icon picked by hand for this food (observed: views update as soon as it changes):
+    /// a Fluent Emoji name, or "on:<basename>" for an OpenNutrition illustration.
+    private var manualChoice: String? {
         guard let overrideKey else { return nil }
         return FoodIconOverrides.shared.icon(for: overrideKey)
     }
 
+    private var manualFluent: String? {
+        guard let choice = manualChoice, FoodIconOverrides.illustration(choice) == nil else { return nil }
+        return choice
+    }
+
+    private var manualIllustration: String? {
+        manualChoice.flatMap(FoodIconOverrides.illustration)
+    }
+
     /// Bundled Fluent Emoji to show, if any (asset checked, so a stale name falls through).
     private var displayedFluent: String? {
+        if manualIllustration != nil { return nil }
         var candidates: [String] = []
         if let manualFluent { candidates.append(manualFluent) }
         if let fluent { candidates.append(fluent) }
@@ -112,7 +123,7 @@ struct FoodIconView: View {
 
     /// Image available synchronously (memory cache), so cached icons never flash.
     private var cachedImage: UIImage? {
-        guard let name = icon ?? cachedNames?.icon else { return nil }
+        guard let name = manualIllustration ?? icon ?? cachedNames?.icon else { return nil }
         return FoodIconLoader.memoryImage(name: name, pixelSide: pixelSide)
     }
 
@@ -147,7 +158,7 @@ struct FoodIconView: View {
 
     private func load(key: String) async {
         if displayedFluent != nil || cachedImage != nil { return }
-        var name = icon
+        var name = manualIllustration ?? icon
         if name == nil, let foodId {
             let names = await FoodIconLoader.shared.iconNames(forFoodId: foodId)
             guard !Task.isCancelled else { return }
