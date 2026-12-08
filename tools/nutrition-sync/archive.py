@@ -2,6 +2,7 @@
 """Local Assiette archive CLI. Reads and writes SNAPSHOT_DB directly; needs no network token.
 
 Reading: `export` prints the latest full archive (same JSON as the app's backup export).
+`recovery [--days N]` prints the Apple Health recovery days (sleep, HRV, resting heart rate, activity).
 Writing: `set` / `clear` change one weekday calorie target; `replace FILE --revision N` makes
 the iPhone replace all of its data with FILE (an edited export). The iPhone applies a
 replacement only when nothing changed on it since revision N, otherwise the command ends
@@ -32,6 +33,8 @@ PROFILE_DATES = ('createdAt', 'lastCheckInDate', 'expenditureAnchorDate')
 # ProgramPreferences has no defaults when decoded: a missing key would drop the whole object.
 PROGRAM_KEYS = ('diet', 'floor', 'training', 'distribution', 'highDays', 'shiftPercent', 'protein')
 STATUSES = ('applied', 'conflict', 'invalid')
+# Re-read from Apple Health by the phone: optional, never compared, never sent back from the server.
+HEALTH_COPIES = ('healthDays', 'recoveryDays')
 
 
 def validate_backup(data):
@@ -42,6 +45,10 @@ def validate_backup(data):
             or (data.get('profile') is not None and not isinstance(data['profile'], dict))
             or not isinstance(data.get('settings', {}), dict)):
         raise ValueError('Invalid ProfileBackup')
+    recovery = data.get('recoveryDays', [])
+    if not isinstance(recovery, list) or not all(
+            isinstance(row, dict) and isinstance(row.get('day'), str) for row in recovery):
+        raise ValueError('Invalid recoveryDays')
     # Swift JSONEncoder.iso8601 includes the time and zone, optionally fractional seconds.
     stamp = data['exportedAt']
     iso = stamp[:-1] + '+00:00' if stamp.endswith('Z') else stamp
@@ -84,7 +91,7 @@ def fingerprint(data):
     Apple Health days are left out: the phone re-imports them on its own at any time, so they
     must not turn every pending replacement into a conflict. Delivery sends the phone's own copy.
     """
-    content = {k: v for k, v in data.items() if k not in ('exportedAt', 'healthDays')}
+    content = {k: v for k, v in data.items() if k not in ('exportedAt',) + HEALTH_COPIES}
     for key in ARRAYS:
         if isinstance(content.get(key), list):
             content[key] = sorted(content[key], key=lambda row: json.dumps(row, sort_keys=True))
@@ -199,6 +206,9 @@ def receive(db, body, data, revision, ack, ack_status='applied'):
                 keep(db, f'before-replace #{cid}', revision, data['exportedAt'], body)
                 db.execute('UPDATE command SET delivered=1 WHERE id=?', (cid,))
             replacement['healthDays'] = data.get('healthDays', [])
+            replacement.pop('recoveryDays', None)
+            if 'recoveryDays' in data:
+                replacement['recoveryDays'] = data['recoveryDays']
             return {'id': cid, 'type': 'replace', 'backup': replacement}
 
 
@@ -239,6 +249,8 @@ def cli():
     export = subs.add_parser('export', help='write the latest full archive JSON to stdout (revision on stderr)')
     export.add_argument('--history', type=int, metavar='ID', help='export an older version listed by `history`')
     subs.add_parser('status', help='show archive metadata and pending command count')
+    recovery = subs.add_parser('recovery', help='print the Apple Health recovery days of the latest archive')
+    recovery.add_argument('--days', type=int, default=90, help='most recent N days (default 90, 0 = all)')
     subs.add_parser('pending', help='list commands not yet applied by the iPhone, in delivery order')
     log = subs.add_parser('log', help='list recent commands with their outcome')
     log.add_argument('--limit', type=int, default=20)
@@ -284,7 +296,13 @@ def cli():
             sys.stdout.flush()
             print(f'revision {row[1]}', file=sys.stderr)
             return
-        if args.action == 'status':
+        if args.action == 'recovery':
+            row = db.execute('SELECT body FROM archive WHERE id=1').fetchone()
+            if not row:
+                sys.exit('No archive received yet')
+            days = json.loads(row[0]).get('recoveryDays') or []
+            result = days[-args.days:] if args.days > 0 else days
+        elif args.action == 'status':
             row = db.execute('SELECT exported_at, length(body), revision FROM archive WHERE id=1').fetchone()
             result = {'archive': dict(zip(('exportedAt', 'bytes', 'revision'), row)) if row else None,
                       'pending': db.execute('SELECT count(*) FROM command WHERE status IS NULL').fetchone()[0]}

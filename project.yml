@@ -25,7 +25,7 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Assiette
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Envoie le bilan nutrition au serveur que vous avez configuré sur le réseau local."
-        INFOPLIST_KEY_NSHealthShareUsageDescription: "Assiette lit vos pesées et vos apports nutritionnels enregistrés dans Santé (par exemple par MacroFactor) pour calculer votre tendance de poids et votre dépense."
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Assiette lit vos pesées et vos apports nutritionnels enregistrés dans Santé (par exemple par MacroFactor) pour calculer votre tendance de poids et votre dépense, ainsi que votre sommeil, votre VFC, votre fréquence cardiaque au repos et votre activité pour le bilan de récupération envoyé à votre serveur."
         CODE_SIGN_ENTITLEMENTS: App/Assiette.entitlements
         INFOPLIST_KEY_NSCameraUsageDescription: "La caméra sert à scanner le code-barres des produits, à lire les étiquettes nutritionnelles et à photographier un repas pour en estimer les calories."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

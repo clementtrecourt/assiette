@@ -124,4 +124,28 @@ final class NutritionSyncTests: XCTestCase {
         XCTAssertNil(backup.programPreferences)
         XCTAssertNil(backup.weekdayCalorieTargets)
     }
+
+    /// Backups from before recovery data must still load, and new ones must carry it.
+    func testRecoveryDaysAreOptionalInBackups() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let old = try decoder.decode(ProfileBackup.self, from: Data(#"{"version":1,"app":"Assiette","exportedAt":"2026-12-01T08:00:00Z"}"#.utf8))
+        XCTAssertNil(old.recoveryDays)
+
+        var day = RecoveryDay(day: Date(timeIntervalSince1970: 1_796_000_000))
+        day.hrvNightMs = 52.5
+        day.sleepMinutes = 431
+        var backup = ProfileBackup()
+        backup.recoveryDays = [day]
+        let encoder = NutritionSync.archiveEncoder()
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(backup)) as? [String: Any])
+        let rows = try XCTUnwrap(json["recoveryDays"] as? [[String: Any]])
+        XCTAssertEqual(rows.first?["hrvNightMs"] as? Double, 52.5)
+        XCTAssertNil(rows.first?["steps"])
+        XCTAssertEqual(try decoder.decode(ProfileBackup.self, from: encoder.encode(backup)).recoveryDays, [day])
+
+        backup.recoveryDays = nil
+        let without = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(backup)) as? [String: Any])
+        XCTAssertNil(without["recoveryDays"])
+    }
 }

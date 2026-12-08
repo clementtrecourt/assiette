@@ -4,13 +4,18 @@ import SwiftUI
 
 /// Reads past data from Apple Health: weigh-ins and daily nutrition totals written by MacroFactor
 /// or any other app. The trend weight and the expenditure estimate then start from the whole
-/// history instead of from the first day logged in Assiette. Read-only: nothing is written to Health.
+/// history instead of from the first day logged in Assiette. Also reads recovery data
+/// (`HealthRecovery`) for the server's weekly review. Read-only: nothing is written to Health.
 @MainActor
 enum HealthImport {
     static let enabledKey = "health.enabled"
     static let lastSyncKey = "health.lastSync"
     static let statusKey = "health.status"
     private static let weightAnchorKey = "health.weightAnchor"
+    /// Bumped when new types are read: iOS only asks for types never asked before, so an
+    /// already connected phone must request again once to see the new ones.
+    static let readVersionKey = "health.readVersion"
+    static let readVersion = 2
     /// How far back the daily nutrition totals are read.
     private static let historyYears = 5
 
@@ -28,13 +33,16 @@ enum HealthImport {
     struct Summary {
         var newWeights: Int
         var nutritionDays: Int
+        var recoveryDays: Int?
     }
 
     /// Shows the Health permission sheet (only once: iOS never tells whether reading was allowed).
     static func requestAccess() async throws {
         var types: Set<HKObjectType> = [massType]
         for item in nutritionTypes { types.insert(item.type) }
+        types.formUnion(HealthRecovery.readTypes)
         try await store.requestAuthorization(toShare: [], read: types)
+        UserDefaults.standard.set(readVersion, forKey: readVersionKey)
     }
 
     /// Imports the new weigh-ins and replaces the daily nutrition totals.
@@ -50,7 +58,9 @@ enum HealthImport {
             UserDefaults.standard.set(data, forKey: weightAnchorKey)
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncKey)
-        return Summary(newWeights: weights.added, nutritionDays: days)
+        // Recovery is extra context for the server: a failure there must not stop the weigh-ins.
+        let recovery = try? await HealthRecovery.sync(store: store)
+        return Summary(newWeights: weights.added, nutritionDays: days, recoveryDays: recovery)
     }
 
     /// Stops syncing. Already imported data stays.
@@ -152,6 +162,9 @@ struct HealthSyncModifier: ViewModifier {
         content.task(id: enabled && phase == .active) {
             guard enabled, phase == .active, !DemoSupport.isDemo, HealthImport.isAvailable else { return }
             do {
+                if UserDefaults.standard.integer(forKey: HealthImport.readVersionKey) < HealthImport.readVersion {
+                    try await HealthImport.requestAccess()
+                }
                 try await HealthImport.sync(context: context)
                 status = ""
             } catch {
@@ -175,13 +188,14 @@ struct HealthImportSettings: View {
     @State private var lastSummary: HealthImport.Summary?
     @State private var engineExpenditure: Double?
     @State private var anchorKcal: Double?
+    @State private var recoveryCount = HealthRecovery.stored().count
 
     private var profile: UserProfile? { profiles.first }
 
     var body: some View {
         Form {
             Section {
-                Text("Assiette lit vos pesées et vos totaux nutritionnels quotidiens enregistrés dans Santé, par exemple par MacroFactor. Ils servent à la tendance de poids et au calcul de la dépense. Un jour noté dans Assiette remplace celui de Santé. Rien n’est écrit dans Santé.")
+                Text("Assiette lit vos pesées et vos totaux nutritionnels quotidiens enregistrés dans Santé, par exemple par MacroFactor. Ils servent à la tendance de poids et au calcul de la dépense. Un jour noté dans Assiette remplace celui de Santé. Assiette lit aussi le sommeil, la VFC, la fréquence cardiaque au repos et l’activité, envoyés avec l’archive au serveur personnel pour le bilan de récupération. Rien n’est écrit dans Santé.")
                     .font(Theme.callout)
                     .foregroundStyle(Theme.textSecondary)
                 if !HealthImport.isAvailable {
@@ -203,6 +217,7 @@ struct HealthImportSettings: View {
             if enabled || !healthDays.isEmpty {
                 Section {
                     LabeledContent("Jours de repas importés", value: "\(healthDays.count)")
+                    LabeledContent("Jours de récupération", value: "\(recoveryCount)")
                     if let range = importedRange { LabeledContent("Période", value: range) }
                     LabeledContent("Pesées dans Assiette", value: "\(weights.count)")
                 } header: {
@@ -309,6 +324,7 @@ struct HealthImportSettings: View {
     private func runSync() async {
         do {
             lastSummary = try await HealthImport.sync(context: context)
+            recoveryCount = HealthRecovery.stored().count
             status = ""
         } catch {
             status = error.localizedDescription

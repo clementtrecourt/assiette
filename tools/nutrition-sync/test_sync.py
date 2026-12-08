@@ -316,5 +316,73 @@ class Integration(unittest.TestCase):
         self.plan_cli('week', '2099-01-05', success=False)
 
 
+    def test_recovery_days_are_optional_validated_and_never_cause_conflicts(self):
+        rev = 'X-Assiette-Revision'
+        night = {'day': '2026-01-07T23:00:00Z', 'hrvNightMs': 55.2, 'restingHeartRate': 51}
+        self.assertEqual(self.put(backup(recoveryDays=[{'hrvMs': 40}]), **{rev: '60'})[0], 400)
+        self.assertEqual(self.put(backup(recoveryDays={}), **{rev: '60'})[0], 400)
+        phone = backup(exportedAt='2026-01-08T14:00:00Z', programPreferences=PROGRAM, recoveryDays=[night])
+        self.assertIsNone(self.command(phone, **{rev: '60'}))
+        self.assertEqual(json.loads(self.cli('recovery', '--days', 1)), [night])
+        edited = dict(phone, weights=[{'date': '2026-01-08T07:00:00Z', 'kg': 70}], recoveryDays=[])
+        queued = json.loads(self.cli('replace', self.write(edited), '--revision', 60))
+        # Health re-read on the phone meanwhile: same base, delivered with the phone's own recovery days.
+        newer = [night, dict(night, day='2026-01-08T23:00:00Z')]
+        command = self.command(dict(phone, recoveryDays=newer), **{rev: '61'})
+        self.assertEqual(command['id'], queued['id'])
+        self.assertEqual(command['backup']['recoveryDays'], newer)
+        # A phone that never sent any receives none back.
+        older = backup(exportedAt='2026-01-09T14:00:00Z', programPreferences=PROGRAM)
+        self.assertIsNone(self.command(older, **{rev: '62', 'X-Assiette-Ack': str(queued['id'])}))
+        self.assertEqual(json.loads(self.cli('recovery')), [])
+        queued = json.loads(self.cli('replace', self.write(dict(older, weights=[{'date': '2026-01-09T07:00:00Z', 'kg': 71}], recoveryDays=[night])),
+                                     '--revision', 62))
+        self.assertNotIn('recoveryDays', self.command(older, **{rev: '63'})['backup'])
+
+    def test_weekly_recovery_block_flags_strain_against_the_60_day_baseline(self):
+        import weekly_summary as ws
+        zone = ws.ZoneInfo('Europe/Paris')
+        sunday = dt.date(2026, 12, 6)
+
+        def days(week_hrv, week_rhr):
+            rows = []
+            for back in range(66, -1, -1):
+                day = sunday - dt.timedelta(days=back)
+                midnight = dt.datetime.combine(day, dt.time(), zone).astimezone(dt.timezone.utc)
+                in_week = back < 7
+                rows.append({'day': midnight.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                             'hrvNightMs': week_hrv if in_week else (55 if back % 2 else 65),
+                             'restingHeartRate': week_rhr if in_week else (50 if back % 2 else 54),
+                             'sleepMinutes': 400 if in_week else 450, 'steps': 8000})
+            return {'recoveryDays': rows}
+
+        tired = ws.recovery(days(42, 60), sunday, zone)
+        self.assertEqual(tired['hrvSource'], 'hrvNightMs')
+        self.assertEqual(tired['metrics']['hrv']['baselineDays'], 60)
+        self.assertEqual(len(tired['strainedDays']), 7)
+        self.assertTrue(any(f.startswith('fatigue probable') for f in tired['flags']))
+        self.assertTrue(any(f.startswith('sommeil en baisse') for f in tired['flags']))
+        self.assertIn('VFC (ms) nuit', ws.recovery_markdown(tired))
+
+        fresh = ws.recovery(days(62, 51), sunday, zone)
+        self.assertEqual(fresh['strainedDays'], [])
+        self.assertFalse([f for f in fresh['flags'] if 'fatigue' in f or 'VFC' in f])
+
+        self.assertFalse(ws.recovery(backup(), sunday, zone)['available'])  # archive from an older app
+        short = days(42, 60)
+        short['recoveryDays'] = short['recoveryDays'][-10:]
+        self.assertIn('insuffisante', ' '.join(ws.recovery(short, sunday, zone)['flags']))
+
+        archive_file = self.write(days(42, 60))
+        week = self.path.with_name('week.json')
+        week.write_text(json.dumps({'version': 1, 'generatedAt': '2026-12-06T17:00:00Z', 'timeZone': 'Europe/Paris',
+                                    'days': [{'date': (sunday - dt.timedelta(days=i)).isoformat(), 'status': 'missing'}
+                                             for i in range(27, -1, -1)]}))
+        out = json.loads(subprocess.check_output(
+            [sys.executable, '-I', HERE / 'weekly_summary.py', '--file', week, '--archive', archive_file,
+             '--week-end', '2026-12-06', '--json'], env=self.env))
+        self.assertEqual(len(out['recovery']['strainedDays']), 7)
+
+
 if __name__ == '__main__':
     unittest.main()

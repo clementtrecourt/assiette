@@ -23,6 +23,9 @@ struct ProfileBackup: Codable {
     var iconOverrides: [String: String] = [:]
 
     var healthDays: [Health] = []
+    /// Apple Health recovery data (`HealthRecovery`), absent from older backups. Sent for the
+    /// server's weekly review only: importing a backup never writes it back, Health stays the source.
+    var recoveryDays: [RecoveryDay]?
     var programPreferences: ProgramPreferences?
     var weekdayCalorieTargets: [Int: Int]?
     /// Display preferences (`@AppStorage` toggles), only the ones the user has set.
@@ -224,7 +227,7 @@ struct ProfileBackup: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case version, app, exportedAt, entries, weights, water, customFoods, favorites, profile
-        case exceptions, checkIns, healthDays, programPreferences, weekdayCalorieTargets, settings
+        case exceptions, checkIns, healthDays, recoveryDays, programPreferences, weekdayCalorieTargets, settings
         case iconOverrides
     }
 
@@ -241,6 +244,7 @@ struct ProfileBackup: Codable {
         favorites = try c.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
         profile = try c.decodeIfPresent(Profile.self, forKey: .profile)
         healthDays = (try? c.decodeIfPresent([Health].self, forKey: .healthDays)) ?? []
+        recoveryDays = try? c.decodeIfPresent([RecoveryDay].self, forKey: .recoveryDays)
         programPreferences = try? c.decodeIfPresent(ProgramPreferences.self, forKey: .programPreferences)
         weekdayCalorieTargets = try? c.decodeIfPresent([Int: Int].self, forKey: .weekdayCalorieTargets)
         settings = try? c.decodeIfPresent([String: Bool].self, forKey: .settings)
@@ -338,6 +342,8 @@ enum ProfileBackupService {
 
         var backup = ProfileBackup()
         backup.healthDays = health.map { .init(day: $0.day, kcal: $0.kcal, protein: $0.protein, carbs: $0.carbs, fat: $0.fat) }
+        let recovery = HealthRecovery.stored()
+        backup.recoveryDays = recovery.isEmpty ? nil : recovery
         backup.programPreferences = ProgramPreferences.current
         backup.weekdayCalorieTargets = WeekdayCalorieTargets.current.values
         backup.settings = ProfileBackup.settingKeys.reduce(into: [String: Bool]()) { result, key in
@@ -718,6 +724,7 @@ enum ProfileBackupService {
     /// Erases everything and resets the profile to defaults, which brings back the onboarding.
     static func eraseEverything(context: ModelContext) throws {
         try deleteUserData(context: context)
+        HealthRecovery.erase()
         let profile = UserProfile.current(in: context)
         let defaults = UserProfile()
         profile.sexRaw = defaults.sexRaw
