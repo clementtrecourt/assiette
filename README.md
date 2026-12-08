@@ -37,6 +37,8 @@ archive.py export > a.json          # tout : journal, pesées, Santé, eau, rece
 archive.py replace a.json --revision N   # l'iPhone remplace toutes ses données par a.json (modifié)
 archive.py set 1 1500               # raccourci : lundi = 1 500 kcal (1 lundi … 7 dimanche, 800 à 10 000)
 archive.py clear 7                  # dimanche : revient au programme
+archive.py set 6 2050 --from 2026-11-30  # n'est envoyé qu'à partir de ce jour à 00:00 (heure du serveur)
+nutrition_plan.py week | apply      # cibles de la semaine à venir d'après un plan daté (plan.json), mises en file pour le lundi
 archive.py pending | log            # en attente / résultats (applied, conflict, invalid)
 archive.py history                  # versions gardées (une par jour, et avant chaque remplacement)
 archive.py export --history ID      # récupérer une ancienne version (puis `replace` pour revenir en arrière)

@@ -217,16 +217,19 @@ class Integration(unittest.TestCase):
         self.cli('replace', self.write(bad), '--revision', 30, success=False)
         queued = json.loads(self.cli('replace', self.write(edited), '--revision', 30))
 
-        # Same content, new export time, other row and Set order: still the base, so it is delivered.
-        again = dict(phone, exportedAt='2026-01-08T15:00:00Z', programPreferences=dict(PROGRAM, highDays=[6, 5]))
+        # Same content, new export time, other row and Set order, and Apple Health days re-imported
+        # meanwhile: still the base, so it is delivered with the phone's own Health days.
+        health = [{'day': '2026-01-07T23:00:00Z', 'kcal': 2100}]
+        again = dict(phone, exportedAt='2026-01-08T15:00:00Z', programPreferences=dict(PROGRAM, highDays=[6, 5]),
+                     healthDays=health)
         self.cli('replace', self.write(dict(edited, programPreferences={})), '--revision', 30, success=False)
         command = self.command(again, **{rev: '31'})
-        self.assertEqual(command, {'id': queued['id'], 'type': 'replace', 'backup': edited})
+        self.assertEqual(command, {'id': queued['id'], 'type': 'replace', 'backup': dict(edited, healthDays=health)})
         self.assertEqual(self.command(again, **{rev: '31'}), command)  # lost response: delivered again
         reasons = [h['reason'] for h in json.loads(self.cli('history'))]
         self.assertEqual(reasons.count(f"before-replace #{queued['id']}"), 1)
 
-        applied = dict(edited, exportedAt='2026-01-08T15:01:00Z')
+        applied = dict(edited, exportedAt='2026-01-08T15:01:00Z', healthDays=health)
         self.assertIsNone(self.command(applied, **{rev: '32', 'X-Assiette-Ack': str(queued['id']),
                                                    'X-Assiette-Ack-Status': 'applied'}))
         self.assertEqual(json.loads(self.cli('log'))[0]['status'], 'applied')
@@ -266,6 +269,51 @@ class Integration(unittest.TestCase):
         self.assertEqual([(c['weekday'], c['kcal'], c['status']) for c in json.loads(self.cli('pending'))],
                          [(2, 1600, 'pending')])
         self.assertEqual(json.loads(self.cli('cancel')), {'cancelled': 1})
+
+
+    def test_dated_weekday_changes_wait_for_their_day(self):
+        future = json.loads(self.cli('set', 7, 2050, '--from', '2099-01-05'))
+        past = json.loads(self.cli('set', 1, 1500, '--from', '2020-01-06'))
+        self.assertTrue(future['from'].startswith('2099-01-0'))
+        self.assertEqual(self.command(backup(), **{'X-Assiette-Revision': '50'})['id'], past['id'])
+        self.assertIsNone(self.command(backup(), **{'X-Assiette-Revision': '51', 'X-Assiette-Ack': str(past['id'])}))
+        self.assertEqual([c['id'] for c in json.loads(self.cli('pending'))], [future['id']])
+
+    def plan_cli(self, *args, success=True):
+        proc = subprocess.run([sys.executable, '-I', '-B', HERE / 'nutrition_plan.py', '--plan', self.plan,
+                               *map(str, args)], env=self.env, capture_output=True, timeout=4)
+        self.assertEqual(proc.returncode == 0, success, proc.stderr)
+        return json.loads(proc.stdout) if success else proc.stderr
+
+    def test_plan_weeks_adjustments_and_apply(self):
+        self.plan = self.path.with_name('plan.json')
+        self.plan.write_text(json.dumps({'phases': [
+            {'name': 'cut', 'from': '2099-01-05', 'to': '2099-01-18', 'weekdays': 1700, 'saturday': 2050, 'sunday': 2050},
+            {'name': 'maintien', 'from': '2099-01-19', 'to': '2099-02-01', 'weekdays': 2250, 'saturday': 3000, 'sunday': 2550},
+        ]}))
+        cut = self.plan_cli('week', '2099-01-05')
+        self.assertEqual([d['kcal'] for d in cut['days']], [1700] * 5 + [2050, 2050])
+        self.assertEqual(cut['average'], 1800)
+        self.assertIn('warning', self.plan_cli('week', '2099-01-19'))  # the plan ends in under 3 weeks
+        self.plan_cli('week', '2099-01-06', success=False)  # not a Monday
+        self.plan_cli('adjust', '--from', '2099-01-19', '--weekdays', -100, '--reason', 'dérive')
+        self.assertEqual([d['kcal'] for d in self.plan_cli('week', '2099-01-19')['days']], [2150] * 5 + [3000, 2550])
+
+        applied = self.plan_cli('apply', '2099-01-05')
+        self.assertEqual(len(applied['queued']), 7)
+        self.assertEqual(self.plan_cli('apply', '2099-01-05')['queued'], [])  # re-running adds nothing
+        pending = json.loads(self.cli('pending'))
+        self.assertEqual([(c['weekday'], c['kcal']) for c in pending], [(d, 1700) for d in range(1, 6)] + [(6, 2050), (7, 2050)])
+        self.assertTrue(all(c['from'] == pending[0]['from'] for c in pending))
+        self.assertIsNone(self.command(backup()))  # nothing before that Monday
+
+        bad = self.path.with_name('gap.json')
+        bad.write_text(json.dumps({'phases': [dict(name='a', **{'from': '2099-01-05', 'to': '2099-01-10'}, weekdays=1700,
+                                                   saturday=2050, sunday=2050),
+                                              dict(name='b', **{'from': '2099-01-12', 'to': '2099-01-18'}, weekdays=1700,
+                                                   saturday=2050, sunday=2050)]}))
+        self.plan = bad
+        self.plan_cli('week', '2099-01-05', success=False)
 
 
 if __name__ == '__main__':

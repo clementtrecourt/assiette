@@ -9,7 +9,7 @@ as `conflict` and nothing is touched: export again and redo the edit.
 """
 import argparse
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import os
@@ -79,8 +79,12 @@ def validate_replacement(data):
 
 
 def fingerprint(data):
-    """Content identity of an archive, independent of export time, key order and row order."""
-    content = {k: v for k, v in data.items() if k != 'exportedAt'}
+    """Content identity of an archive, independent of export time, key order and row order.
+
+    Apple Health days are left out: the phone re-imports them on its own at any time, so they
+    must not turn every pending replacement into a conflict. Delivery sends the phone's own copy.
+    """
+    content = {k: v for k, v in data.items() if k not in ('exportedAt', 'healthDays')}
     for key in ARRAYS:
         if isinstance(content.get(key), list):
             content[key] = sorted(content[key], key=lambda row: json.dumps(row, sort_keys=True))
@@ -128,6 +132,8 @@ def initialize(path):
                 revision INTEGER, exported_at TEXT NOT NULL, body BLOB NOT NULL);
             COMMIT;
         ''')
+        if 'not_before' not in [c[1] for c in db.execute('PRAGMA table_info(command)')]:
+            db.execute('ALTER TABLE command ADD COLUMN not_before TEXT')
         # First archive release queued weekday commands in their own table.
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='weekday_command'").fetchone():
             db.execute('''INSERT INTO command(id, kind, weekday, kcal, delivered)
@@ -173,7 +179,8 @@ def receive(db, body, data, revision, ack, ack_status='applied'):
         state = None
         while True:
             row = db.execute('''SELECT id, kind, weekday, kcal, body, base, delivered FROM command
-                                WHERE status IS NULL ORDER BY id LIMIT 1''').fetchone()
+                                WHERE status IS NULL AND (not_before IS NULL OR not_before <= ?)
+                                ORDER BY id LIMIT 1''', (now(),)).fetchone()
             if not row:
                 return None
             cid, kind, weekday, kcal, payload, base, delivered = row
@@ -191,20 +198,38 @@ def receive(db, body, data, revision, ack, ack_status='applied'):
             if not delivered:
                 keep(db, f'before-replace #{cid}', revision, data['exportedAt'], body)
                 db.execute('UPDATE command SET delivered=1 WHERE id=?', (cid,))
+            replacement['healthDays'] = data.get('healthDays', [])
             return {'id': cid, 'type': 'replace', 'backup': replacement}
 
 
 def describe(row):
-    cid, kind, weekday, kcal, created, delivered, status, done = row
+    cid, kind, weekday, kcal, created, delivered, status, done, not_before = row
     item = dict(id=cid, type=kind, created=created, delivered=bool(delivered), status=status or 'pending')
     if kind == 'weekday':
         item.update(weekday=weekday, kcal=kcal)
+    if not_before:
+        item['from'] = not_before
     if done:
         item['done'] = done
     return item
 
 
-COMMAND_COLUMNS = 'id, kind, weekday, kcal, created_at, delivered, status, done_at'
+COMMAND_COLUMNS = 'id, kind, weekday, kcal, created_at, delivered, status, done_at, not_before'
+
+
+def local_midnight_utc(day):
+    """`YYYY-MM-DD` at 00:00 on this server's clock (Europe/Paris), as the UTC stamp stored in SQLite."""
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time()).astimezone()
+    return start.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def queue_weekday(db, weekday, kcal, not_before=None):
+    cur = db.execute("INSERT INTO command(kind, weekday, kcal, not_before) VALUES('weekday', ?, ?, ?)",
+                     (weekday, kcal, not_before))
+    result = dict(id=cur.lastrowid, type='weekday', weekday=weekday, kcal=kcal)
+    if not_before:
+        result['from'] = not_before
+    return result
 
 
 def cli():
@@ -223,6 +248,8 @@ def cli():
         sub.add_argument('weekday', type=int, choices=range(1, 8), help='ISO weekday, Monday=1')
         if action == 'set':
             sub.add_argument('kcal', type=int, help='800 to 10000 inclusive')
+        sub.add_argument('--from', dest='start', metavar='YYYY-MM-DD',
+                         help='hold the change until that day at 00:00 (server time)')
     replace = subs.add_parser('replace', help='queue a full replacement of the iPhone data with FILE')
     replace.add_argument('file', help='edited export, or - for stdin')
     replace.add_argument('--revision', type=int, required=True,
@@ -285,9 +312,8 @@ def cli():
             cur = db.execute("INSERT INTO command(kind, body, base) VALUES('replace', ?, ?)", (payload, base))
             result = dict(id=cur.lastrowid, type='replace', status='pending')
         else:
-            kcal = getattr(args, 'kcal', None)
-            cur = db.execute("INSERT INTO command(kind, weekday, kcal) VALUES('weekday', ?, ?)", (args.weekday, kcal))
-            result = dict(id=cur.lastrowid, type='weekday', weekday=args.weekday, kcal=kcal)
+            result = queue_weekday(db, args.weekday, getattr(args, 'kcal', None),
+                                   local_midnight_utc(args.start) if args.start else None)
     print(json.dumps(result))
 
 
