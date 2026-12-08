@@ -402,9 +402,7 @@ struct TodayEntryCard: View {
         // openNutrition entries resolve their icon from the bundled database (ref = food id).
         FoodIconView(icon: nil,
                      foodId: entry.source == .openNutrition ? entry.ref.flatMap { Int64($0) } : nil,
-                     kind: entry.kindRaw.flatMap { FoodKind(rawValue: $0) },
                      size: TodayTimelineMetrics.cardIconSize,
-                     placeholder: FoodIconView.placeholderSymbol(for: entry.source),
                      name: entry.name,
                      overrideKey: "\(entry.source.rawValue):\(entry.ref ?? entry.name)") // == FoodItem.id
     }

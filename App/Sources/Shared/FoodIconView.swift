@@ -8,7 +8,11 @@ import UIKit
 ///    `FoodEmojiMatcher` on the name for custom foods, Open Food Facts products, quick adds;
 /// 2. the OpenNutrition illustration (webp with alpha, loaded from the OpenNutrition CDN and
 ///    cached in memory + on disk);
-/// 3. a subtle SF Symbol (also shown while loading, or offline).
+/// 3. for a name none of the above covers (most scanned products, quick adds, recipes, dataset
+///    foods without icons): the best icon among the database foods matching the name, the same
+///    list the icon picker suggests (`FoodAutoIcon`, resolved once per name and remembered);
+/// 4. a bundled generic plate, also shown while loading and offline: a food never shows without
+///    an icon.
 ///
 /// When `icon` is nil but `foodId` is given (journal entries, favorites, recents rebuilt
 /// from a `JournalEntry`), both icon names are looked up in `FoodDatabase` off the main thread.
@@ -17,9 +21,9 @@ struct FoodIconView: View {
     /// Fluent Emoji known at init (item / name match); dataset foods may also get one by id.
     private let fluent: String?
     private let foodId: Int64?
-    private let kind: FoodKind?
+    /// Display name, searched in the database when no other icon is known.
+    private let name: String?
     private let size: CGFloat
-    private let placeholder: String?
     /// `FoodItem.id` of the food: looks up the icon the user picked (`FoodIconOverrides`).
     private let overrideKey: String?
 
@@ -28,16 +32,17 @@ struct FoodIconView: View {
     @State private var loadedFluent: String?
     @State private var loadedKey: String?
 
-    init(icon: String?, kind: FoodKind?, size: CGFloat = 40) {
-        self.init(icon: icon, foodId: nil, kind: kind, size: size, placeholder: nil, overrideKey: nil)
+    init(icon: String?, size: CGFloat = 40) {
+        self.init(icon: icon, foodId: nil, size: size, overrideKey: nil)
     }
 
     /// - Parameters:
     ///   - name: display name, matched with `FoodEmojiMatcher` when the food is not from the
-    ///     bundled dataset (`foodId == nil`) and no `fluent` is given (custom foods, quick adds).
+    ///     bundled dataset (`foodId == nil`) and no `fluent` is given (custom foods, quick adds),
+    ///     then searched in the database when nothing else gives an icon.
     ///   - fluent: Fluent Emoji name already known (e.g. `FoodItem.fluent`).
     ///   - overrideKey: `FoodItem.id`, for the icon the user picked by hand (wins over all).
-    init(icon: String?, foodId: Int64?, kind: FoodKind?, size: CGFloat = 40, placeholder: String? = nil,
+    init(icon: String?, foodId: Int64?, size: CGFloat = 40,
          name: String? = nil, fluent: String? = nil, overrideKey: String?) {
         self.overrideKey = overrideKey
         self.icon = (icon?.isEmpty ?? true) ? nil : icon
@@ -49,30 +54,17 @@ struct FoodIconView: View {
             self.fluent = nil
         }
         self.foodId = foodId
-        self.kind = kind
+        self.name = name
         self.size = size
-        self.placeholder = placeholder
     }
 
     init(item: FoodItem, size: CGFloat = 40) {
         self.init(icon: item.icon,
                   foodId: item.source == .openNutrition ? item.ref.flatMap { Int64($0) } : nil,
-                  kind: item.kind,
                   size: size,
-                  placeholder: FoodIconView.placeholderSymbol(for: item.source),
                   name: item.name,
                   fluent: item.fluent,
                   overrideKey: item.id)
-    }
-
-    /// Symbol for items without a kind (custom foods, Open Food Facts, quick adds).
-    static func placeholderSymbol(for source: FoodSource) -> String? {
-        switch source {
-        case .openNutrition: return nil
-        case .custom: return "fork.knife"
-        case .openFoodFacts: return "barcode"
-        case .quickAdd: return "bolt.fill"
-        }
     }
 
     /// Illustration side (~90 % of the frame).
@@ -144,9 +136,10 @@ struct FoodIconView: View {
                     .scaledToFit()
                     .frame(width: imageSide, height: imageSide)
             } else {
-                Image(systemName: placeholder ?? kind?.systemImage ?? "fork.knife")
-                    .font(.system(size: size * 0.6, weight: .regular))
-                    .foregroundStyle(Theme.textSecondary)
+                Image(FoodEmojiMatcher.assetName(FoodAutoIcon.generic))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: emojiSide, height: emojiSide)
             }
         }
         .frame(width: size, height: size)
@@ -169,6 +162,20 @@ struct FoodIconView: View {
                 return
             }
             name = names.icon
+        }
+        if name == nil, let searched = self.name {
+            switch await FoodAutoIcon.shared.icon(for: searched) {
+            case .emoji(let emoji):
+                guard !Task.isCancelled else { return }
+                loadedFluent = emoji
+                loadedImage = nil
+                loadedKey = key
+                return
+            case .illustration(let illustration):
+                name = illustration
+            case nil:
+                break
+            }
         }
         guard let name, !Task.isCancelled else { return }
         let image = await FoodIconLoader.shared.image(name: name, pixelSide: pixelSide)

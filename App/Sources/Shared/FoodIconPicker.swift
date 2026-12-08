@@ -160,7 +160,7 @@ struct FoodIconPickerSheet: View {
         return Button {
             choose(choice)
         } label: {
-            FoodIconView(icon: name, kind: nil, size: 44)
+            FoodIconView(icon: name, size: 44)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(tileBackground(selected: current == choice))
         }
