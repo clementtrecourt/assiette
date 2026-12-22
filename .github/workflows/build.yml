@@ -31,10 +31,11 @@ jobs:
       - name: Engine tests (Linux)
         run: swift test
 
-  # Tests and the device build do not depend on each other: two runners halve the wait.
+  # Three independent jobs side by side. Intel machines: the arm64 pool can keep a job waiting for
+  # an hour, then drop it.
   test:
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -80,6 +81,58 @@ jobs:
             -destination "id=$SIM" -derivedDataPath build/test CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/test.log | xcbeautify --renderer github-actions
 
+      - name: Show compiler errors
+        if: failure()
+        run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
+
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Cache dataset
+        id: dataset
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: dataset-${{ env.DATASET_URL }}-${{ hashFiles('tools/build_db.py', 'tools/map_fluent.py', 'tools/data/icons.tsv', 'tools/data/french_names.tsv') }}
+
+      - name: Build food database
+        if: steps.dataset.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p data
+          curl -fsSL "$DATASET_URL" -o data/dataset.zip
+          curl -fsSL "$DATASET_URL.sha256" -o data/dataset.zip.sha256
+          expected=$(awk '{print $1}' data/dataset.zip.sha256)
+          actual=$(shasum -a 256 data/dataset.zip | awk '{print $1}')
+          test "$expected" = "$actual"
+          unzip -o -q data/dataset.zip -d data/raw
+          python3 -I tools/build_db.py data/raw/opennutrition_foods.tsv data/foods.sqlite
+          rm -rf data/raw data/dataset.zip
+
+      - name: Bundle database
+        run: cp data/foods.sqlite App/Resources/foods.sqlite
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build -project Assiette.xcodeproj -scheme Assiette -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/test \
+            ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/simulator.log | xcbeautify --renderer github-actions
+
       - name: Simulator screenshots
         run: |
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; ph=[x for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; pro=[x for x in ph if 'Pro' in x['name'] and 'Max' not in x['name']]; print((pro or ph)[0]['udid'])")
@@ -95,10 +148,9 @@ jobs:
         if: failure()
         run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
 
-  # Intel runner: a separate pool, so both jobs do not wait for the same scarce machines.
   ipa:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -176,7 +228,7 @@ jobs:
 
   release:
     if: github.event_name == 'push'
-    needs: [engine, test, ipa]
+    needs: [engine, test, screenshots, ipa]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
