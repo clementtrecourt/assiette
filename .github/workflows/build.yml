@@ -137,6 +137,7 @@ jobs:
       - name: Build unsigned IPA
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild build -project Assiette.xcodeproj -scheme Assiette \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build/device \

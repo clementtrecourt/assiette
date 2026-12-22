@@ -32,11 +32,15 @@ enum UsualBreakfast {
             && !entries.contains { $0.day.startOfDay == now.startOfDay && $0.meal == .breakfast }
     }
 
-    static func log(_ foods: [Food], in context: ModelContext) {
-        for food in foods where food.grams > 0 {
-            context.insert(JournalEntry(item: food.item, grams: food.grams, day: .now, meal: .breakfast))
+    /// Returns the ids of the new entries, for the undo.
+    @discardableResult
+    static func log(_ foods: [Food], in context: ModelContext) -> [UUID] {
+        let entries = foods.filter { $0.grams > 0 }.map {
+            JournalEntry(item: $0.item, grams: $0.grams, day: .now, meal: .breakfast)
         }
+        for entry in entries { context.insert(entry) }
         try? context.save()
+        return entries.map(\.id)
     }
 }
 

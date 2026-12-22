@@ -148,7 +148,7 @@ enum AssietteStore {
 }
 
 /// Tabs: Accueil · Journal · + · Programme · Profil. The central "+" tab never stays selected:
-/// it opens the shortcuts sheet. The main tabs show the floating search bar above the tab bar.
+/// it opens the add sheet (long press: shortcuts). The main tabs show the floating search bar above the tab bar.
 struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
@@ -156,6 +156,8 @@ struct RootView: View {
     @State private var didSetUpDemo = false
     @State private var lastRealTab: AppTab = .progress
     @State private var checkInPrompted = false
+    @State private var leftAt: Date?
+    private static let staleAfter: TimeInterval = 600
     @State private var updates = UpdateChecker()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -165,13 +167,13 @@ struct RootView: View {
         TabView(selection: $appState.selectedTab) {
             DashboardView()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !appState.dashboardDetailShown { AddSearchBar() }
+                    if !appState.dashboardDetailShown { AddDock() }
                 }
                 .tabItem { Label { Text("Accueil") } icon: { Image(uiImage: RootTabIcon.image(appState.selectedTab == .progress ? "Glyph-accueil-active" : "Glyph-accueil")) } }
                 .tag(AppTab.progress)
 
             TodayView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { AddSearchBar() }
+                .safeAreaInset(edge: .bottom, spacing: 0) { AddDock() }
                 .tabItem { Label { Text("Journal") } icon: { Image(uiImage: RootTabIcon.image(appState.selectedTab == .today ? "Glyph-journal-active" : "Glyph-journal")) } }
                 .tag(AppTab.today)
 
@@ -180,7 +182,7 @@ struct RootView: View {
                 .tag(AppTab.add)
 
             ProgramView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { AddSearchBar() }
+                .safeAreaInset(edge: .bottom, spacing: 0) { AddDock() }
                 .tabItem { Label { Text("Programme") } icon: { Image(uiImage: RootTabIcon.image(appState.selectedTab == .program ? "Glyph-programme-active" : "Glyph-programme")) } }
                 .tag(AppTab.program)
 
@@ -191,7 +193,7 @@ struct RootView: View {
         .tint(Theme.textPrimary)
         // Reference tab bar is ~7 pt taller (top hairline 90 pt above the screen bottom; items
         // keep their place under it): raises the bar's top edge and the floating search bar.
-        .background(RootTabBarExtraHeight(extra: 7))
+        .background(RootTabBarExtraHeight(extra: 7) { appState.showingShortcuts = true })
         .safeAreaInset(edge: .top, spacing: 0) {
             if let update = updates.available {
                 UpdateBanner(update: update, onUpdate: openFeather, onDismiss: {
@@ -202,14 +204,22 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.25), value: updates.available)
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { leftAt = .now }
+            // Back after a while: the add sheet left open belongs to another meal.
+            if phase == .active, let leftAt, Date.now.timeIntervalSince(leftAt) > Self.staleAfter {
+                appState.addFlow = nil
+                appState.showingShortcuts = false
+            }
             guard phase == .active, !DemoSupport.isDemo else { return }
             Task { await updates.checkIfStale() }
         }
         .onChange(of: appState.selectedTab) { _, newValue in
             if newValue == .add {
+                // Straight to the search; a long press on "+" shows the shortcuts.
                 appState.selectedTab = lastRealTab
-                appState.showingShortcuts = true
+                appState.presentAdd(.search)
             } else {
+                if newValue != lastRealTab { appState.closeKeypad() }
                 lastRealTab = newValue
             }
         }
@@ -294,24 +304,30 @@ private enum RootTabIcon {
 /// Makes the UIKit tab bar under SwiftUI's TabView `extra` pt taller: an additional bottom safe
 /// area on the UITabBarController grows the bar (its items stay in the top 49 pt) and the tabs'
 /// content, hence the floating search bar inset, ends that much higher.
+/// Also listens for a long press on the central "+".
 private struct RootTabBarExtraHeight: UIViewControllerRepresentable {
     let extra: CGFloat
+    let onLongPressAdd: () -> Void
 
     func makeUIViewController(context: Context) -> Controller {
-        Controller(extra: extra)
+        Controller(extra: extra, onLongPressAdd: onLongPressAdd)
     }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.extra = extra
+        controller.onLongPressAdd = onLongPressAdd
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var extra: CGFloat
+        var onLongPressAdd: () -> Void
+        private weak var longPress: UILongPressGestureRecognizer?
         private weak var tabController: UITabBarController?
 
-        init(extra: CGFloat) {
+        init(extra: CGFloat, onLongPressAdd: @escaping () -> Void) {
             self.extra = extra
+            self.onLongPressAdd = onLongPressAdd
             super.init(nibName: nil, bundle: nil)
         }
 
@@ -338,8 +354,23 @@ private struct RootTabBarExtraHeight: UIViewControllerRepresentable {
             if tabController == nil {
                 tabController = tabBarController ?? view.window?.rootViewController.flatMap(Self.findTabController(in:))
             }
+            if let tabController, longPress == nil {
+                let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
+                recognizer.minimumPressDuration = 0.35
+                tabController.tabBar.addGestureRecognizer(recognizer)
+                longPress = recognizer
+            }
             guard let tabController, tabController.additionalSafeAreaInsets.bottom != extra else { return }
             tabController.additionalSafeAreaInsets.bottom = extra
+        }
+
+        /// The "+" is the middle one of five tabs.
+        @objc private func pressed(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, let bar = recognizer.view else { return }
+            let position = recognizer.location(in: bar).x / max(bar.bounds.width, 1)
+            guard (0.4...0.6).contains(position) else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onLongPressAdd()
         }
 
         private static func findTabController(in controller: UIViewController) -> UITabBarController? {

@@ -59,6 +59,8 @@ struct QuickAddSheet: View {
     /// Confirmation of the last "Ajouter et continuer".
     @State private var lastAdded: String?
     @FocusState private var focus: QuickAddField?
+    /// Latest quick adds, to log one again in one tap.
+    @Query private var recentAdds: [JournalEntry]
 
     init(context: LogContext, onLogged: (() -> Void)? = nil) {
         self.init(context: context, isEmbedded: false, onLogged: onLogged)
@@ -69,6 +71,11 @@ struct QuickAddSheet: View {
         self.context = context
         self.isEmbedded = isEmbedded
         self.onLogged = onLogged
+        let quick = FoodSource.quickAdd.rawValue
+        var latest = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.sourceRaw == quick },
+                                                   sortBy: [SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
+        latest.fetchLimit = 30
+        _recentAdds = Query(latest)
         if let estimate {
             _name = State(initialValue: estimate.name)
             _caloriesText = State(initialValue: Formatters.number(estimate.kcal, maxFractionDigits: 0))
@@ -161,6 +168,7 @@ struct QuickAddSheet: View {
                         confirmation(lastAdded)
                             .padding(.bottom, 12)
                     }
+                    repeatRow
                     fieldLabel("Énergie", color: Theme.textBody)
                     energyRow
                     macroSumNote
@@ -207,9 +215,65 @@ struct QuickAddSheet: View {
             }
         }
         .task {
-            // Keyboard first: energy field focused as soon as the page is in place.
+            // Keyboard first. The energy follows from the macros, so typing starts with them.
             await SlideCoverMotion.untilSettled(slideCover)
-            if focus == nil { focus = .calories }
+            if focus == nil { focus = caloriesText.isEmpty ? .carbs : .calories }
+        }
+    }
+
+    // MARK: - Again
+
+    /// Last three different quick adds.
+    private var repeatable: [JournalEntry] {
+        var seen = Set<String>()
+        return Array(recentAdds.filter { entry in
+            let n = entry.nutrients
+            return seen.insert([n.calories, n.carbs, n.protein, n.fat].map { String(Int($0.rounded())) }.joined(separator: "|")).inserted
+        }.prefix(3))
+    }
+
+    @ViewBuilder
+    private var repeatRow: some View {
+        let entries = repeatable
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Déjà notés").font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 8) {
+                    ForEach(entries) { entry in
+                        Button { again(entry) } label: {
+                            VStack(spacing: 1) {
+                                Text(entry.name == NamingView.unnamed ? "P \(Formatters.number(entry.nutrients.protein, maxFractionDigits: 0)) g" : entry.name)
+                                    .font(Theme.font(13, .medium, relativeTo: .footnote))
+                                Text(Formatters.kcal(entry.nutrients.calories))
+                                    .font(Theme.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                            }
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Noter encore \(entry.name), \(Formatters.kcal(entry.nutrients.calories))")
+                    }
+                }
+            }
+            .padding(.bottom, 14)
+        }
+    }
+
+    private func again(_ entry: JournalEntry) {
+        QuickLog.add(entry.item, grams: entry.grams, at: context, in: modelContext)
+        close()
+    }
+
+    /// Field after the focused one while the macros are being typed.
+    private var nextField: QuickAddField? {
+        switch focus {
+        case .carbs: .protein
+        case .protein: .fat
+        default: nil
         }
     }
 
@@ -366,10 +430,10 @@ struct QuickAddSheet: View {
         VStack(spacing: 8) {
             VStack(spacing: 8) {
                 Button {
-                    save(continuing: true)
+                    if let nextField { focus = nextField } else { save(continuing: true) }
                 } label: {
                     // MF: 18 pt labels ("Quick Add" 87 pt wide).
-                    Text("Ajout rapide")
+                    Text(nextField == nil ? "Ajouter et continuer" : "Suivant")
                         .font(Theme.font(18, .regular, relativeTo: .body))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
@@ -450,8 +514,14 @@ struct QuickAddSheet: View {
             proteinText = ""
             fatText = ""
             alcoholText = ""
-            focus = .calories
-        } else if isEmbedded {
+            focus = .carbs
+        } else {
+            close()
+        }
+    }
+
+    private func close() {
+        if isEmbedded {
             if let onLogged { onLogged() } else { dismiss() }
         } else {
             onLogged?()

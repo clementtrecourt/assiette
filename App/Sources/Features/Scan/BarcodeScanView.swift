@@ -7,6 +7,9 @@ import VisionKit
 /// Full-bleed camera scanner: barcodes (lookup order: bundled OpenNutrition DB → user's
 /// CustomFood by EAN → Open Food Facts) or a nutrition facts label (OCR of the per-100 g values).
 ///
+/// Products chain: a known one is logged with its usual quantity as soon as it is read, a new one
+/// asks for a portion, and the camera is already looking for the next.
+///
 /// Standalone (sheet): own NavigationStack, close button in the camera top bar.
 /// `embedded: true`: no NavigationStack chrome (the add sheet provides its header); the food
 /// detail opens in a sheet instead of being pushed.
@@ -38,6 +41,12 @@ struct BarcodeScanView: View {
     @State private var itemToLog: FoodItem?
     @State private var editorRequest: ScanEditorRequest?
     @State private var closeAfterLogging = false
+    /// Product being logged, or just logged.
+    @State private var chain: ScanChain?
+    @State private var keypad: KeypadSession?
+    /// Last product handled. It is often still in front of the camera: reading it again must not
+    /// log it twice, nor log again what was just undone.
+    @State private var handledCode: String?
 
     /// Last product found by a scan (JSON snapshot, so it works offline) and when.
     @AppStorage("scan.lastProduct") private var lastProductData = Data()
@@ -118,6 +127,7 @@ struct BarcodeScanView: View {
         .onChange(of: phase) { _, newPhase in
             if case .found(let code, let item) = newPhase {
                 rememberLast(item, code: code)
+                startChain(item, code: code)
             }
         }
         .onChange(of: torchOn) { _, on in
@@ -216,7 +226,9 @@ struct BarcodeScanView: View {
 
     /// Room kept under the viewfinder for the bottom card.
     private var viewfinderBottomReserve: CGFloat {
-        mode == .label ? 150 : 110
+        if mode == .label { return 150 }
+        if keypad != nil { return 380 }
+        return chain == nil ? 110 : 150
     }
 
     private var unavailableView: some View {
@@ -289,6 +301,7 @@ struct BarcodeScanView: View {
 
     private enum PanelKind {
         case lastScan(FoodItem)
+        case chain(ScanChain)
         case barcode
         case label
     }
@@ -299,6 +312,7 @@ struct BarcodeScanView: View {
             if cameraState == .ready { return PanelKind.label }
             return nil
         case .barcode:
+            if let chain, phase == .scanning || phase.code == chain.code { return .chain(chain) }
             if phase != .scanning { return .barcode }
             if let last = lastProduct { return .lastScan(last.item) }
             return nil
@@ -313,10 +327,16 @@ struct BarcodeScanView: View {
                 item: item,
                 detail: lastScanDetail(for: item),
                 onOpen: {
-                    if let code = lastProduct?.code { phase = .found(code: code, item: item) }
+                    detailItem = item
                 },
                 onAdd: { itemToLog = item }
             )
+        case .chain(let chain):
+            ScanChainCard(chain: chain, keypad: $keypad,
+                          onPortion: { setQuantity($0) },
+                          onQuantity: { openKeypad(usual: chain.grams ?? chain.item.defaultGrams) },
+                          onDetail: { detailItem = chain.item },
+                          onUndo: undoChain)
         case .barcode:
             barcodeCard
                 .modifier(ScanCardBackground())
@@ -409,6 +429,8 @@ struct BarcodeScanView: View {
         phase = .scanning
         labelPhase = .idle
         torchOn = false
+        chain = nil
+        keypad = nil
         mode = newMode
     }
 
@@ -418,12 +440,77 @@ struct BarcodeScanView: View {
         if !embedded { dismiss() }
     }
 
+    // MARK: - Chain
+
+    private func startChain(_ item: FoodItem, code: String) {
+        // Without calories there is nothing to log: the card offers to complete the food.
+        guard item.per100[.calories] != nil else { return }
+        handledCode = code
+        chain = ScanChain(code: code, item: item)
+        if let grams = lastGrams(of: item) {
+            chain?.isKnown = true
+            setQuantity(grams)
+        } else {
+            openKeypad(usual: item.defaultGrams)
+        }
+    }
+
+    /// Quantity of the latest entry of this product (nil = never logged).
+    private func lastGrams(of item: FoodItem) -> Double? {
+        let source = item.source.rawValue, ref = item.ref
+        var latest = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.sourceRaw == source && $0.ref == ref },
+                                                   sortBy: [SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
+        latest.fetchLimit = 1
+        return (try? modelContext.fetch(latest))?.first?.grams
+    }
+
+    /// Logs the product, or corrects the entry just made; the camera then looks for the next one.
+    private func setQuantity(_ grams: Double) {
+        guard let current = chain else { return }
+        if let id = current.entryID {
+            QuickLog.setGrams(grams, of: id, in: modelContext)
+        } else {
+            chain?.entryID = QuickLog.add(current.item, grams: grams, at: context, in: modelContext)
+        }
+        chain?.grams = grams
+        if phase != .scanning { phase = .scanning }
+    }
+
+    private func openKeypad(usual: Double) {
+        guard let current = chain else { return }
+        withAnimation(.quick) {
+            keypad = KeypadSession.grams(id: "scan", name: current.item.name, unit: current.item.unitSymbol,
+                                         usual: usual, current: current.grams) { grams in
+                if let grams {
+                    setQuantity(grams)
+                } else if let before = current.grams {
+                    setQuantity(before)
+                } else if let id = chain?.entryID {
+                    QuickLog.delete([id], in: modelContext)
+                    chain?.entryID = nil
+                    chain?.grams = nil
+                }
+            }
+        }
+    }
+
+    private func undoChain() {
+        if let id = chain?.entryID { QuickLog.delete([id], in: modelContext) }
+        withAnimation(.quick) {
+            chain = nil
+            keypad = nil
+            phase = .scanning
+        }
+    }
+
     // MARK: - Barcode lookup
 
     private func handle(code raw: String, force: Bool) {
         let code = raw.filter { $0.isASCII && $0.isNumber }
         guard !code.isEmpty else { return }
-        if !force && phase != .scanning { return }
+        if !force && (phase != .scanning || code == handledCode) { return }
+        chain = nil
+        keypad = nil
         detectionCount += 1
         lookupTask?.cancel()
         phase = .searching(code: code, step: "Base OpenNutrition")
@@ -573,6 +660,28 @@ struct BarcodeScanView: View {
 }
 
 // MARK: - State
+
+private struct ScanChain {
+    let code: String
+    let item: FoodItem
+    /// Already in the journal before: logged without asking.
+    var isKnown = false
+    var entryID: UUID?
+    var grams: Double?
+
+    /// Serving, package and 100 g, without duplicates.
+    var portions: [(title: String, grams: Double)] {
+        var result: [(title: String, grams: Double)] = []
+        func add(_ title: String, _ grams: Double?) {
+            guard let grams, grams > 0, grams <= 3000, !result.contains(where: { abs($0.grams - grams) < 0.5 }) else { return }
+            result.append((title, grams))
+        }
+        add("1 portion", item.servingGrams)
+        add("Paquet", item.packageGrams)
+        add("100 \(item.unitSymbol)", 100)
+        return result
+    }
+}
 
 private enum ScanMode: Hashable {
     case barcode, label
@@ -1070,6 +1179,83 @@ private struct ScanLastCard: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Theme.cardBorder, lineWidth: 1)
         }
+    }
+}
+
+/// Product just read: what was logged, or the portions to choose from.
+private struct ScanChainCard: View {
+    let chain: ScanChain
+    @Binding var keypad: KeypadSession?
+    let onPortion: (Double) -> Void
+    let onQuantity: () -> Void
+    let onDetail: () -> Void
+    let onUndo: () -> Void
+
+    private func text(_ grams: Double) -> String { "\(Formatters.number(grams, maxFractionDigits: 0)) \(chain.item.unitSymbol)" }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: onDetail) {
+                    HStack(spacing: 10) {
+                        FoodIconView(item: chain.item, size: 38)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(chain.item.name)
+                                .font(Theme.font(15, .medium, relativeTo: .body)).lineLimit(1)
+                            Text(chain.grams.map { "Noté · \(Formatters.kcal(chain.item.per100.calories * $0 / 100))" } ?? "Quelle quantité ?")
+                                .font(Theme.caption).monospacedDigit()
+                                .foregroundStyle(chain.grams == nil ? Theme.fat : Theme.good)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                if let grams = chain.grams {
+                    Button(action: onQuantity) {
+                        Text(text(grams))
+                            .font(Theme.font(15, .semibold, relativeTo: .body)).monospacedDigit()
+                            .padding(.horizontal, 10)
+                            .frame(height: 38)
+                            .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Changer la quantité, \(text(grams))")
+                }
+                Button(action: onUndo) {
+                    Text(chain.grams == nil ? "Passer" : "Annuler")
+                        .font(Theme.font(14, .bold, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.good)
+                        .frame(height: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            if !chain.isKnown {
+                HStack(spacing: 8) {
+                    ForEach(chain.portions, id: \.grams) { portion in
+                        let isOn = chain.grams.map { abs($0 - portion.grams) < 0.5 } ?? false
+                        Button { onPortion(portion.grams) } label: {
+                            VStack(spacing: 0) {
+                                Text(portion.title).font(Theme.font(14, .medium, relativeTo: .subheadline))
+                                if portion.title != text(portion.grams) {
+                                    Text(text(portion.grams)).font(Theme.caption).opacity(0.7)
+                                }
+                            }
+                            .foregroundStyle(isOn ? Theme.onAccent : Theme.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(isOn ? Theme.good : Theme.raised2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+            DockKeypad(session: $keypad)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.textPrimary)
+        .padding(12)
+        .background(Theme.raised.opacity(0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

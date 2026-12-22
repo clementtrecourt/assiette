@@ -41,6 +41,11 @@ shot 13-objectif-rythme -startTab program -startSheet goal-rate
 for tool in solver week roadmap feast breakfast physique pots naming scale review; do
   shot "20-outil-$tool" -startTab progress -startTool "$tool"
 done
+shot 30-saisie-accueil -startTab progress -keypad food
+shot 31-saisie-journal -startTab today -keypad entry
+shot 32-saisie-objectif -startTab program -keypad day
+# Last: removes today's weigh-in and meals from the demo data.
+shot 33-matin -startTab progress -morning
 xcrun simctl uninstall "$SIM" "$BID"
 xcrun simctl install "$SIM" "$APP"
 xcrun simctl launch "$SIM" "$BID" >/dev/null; sleep 6

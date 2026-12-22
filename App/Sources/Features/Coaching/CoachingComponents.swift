@@ -408,6 +408,10 @@ struct CoachingWeekColumns: View {
     var preferences: ProgramPreferences = .current
     /// Taller blocks and day letters under the columns (wizard summary).
     var isLarge = false
+    /// Day being edited (0 = Monday), outlined.
+    var selected: Int?
+    /// Tapping a day's column.
+    var onSelect: ((Int) -> Void)?
     @Environment(\.weekdayCalorieTargets) private var overrides
 
     private typealias Day = (calories: Double, protein: Double, carbs: Double, fat: Double)
@@ -431,10 +435,27 @@ struct CoachingWeekColumns: View {
         let maxGrams = days.map { max($0.carbs, $0.protein, $0.fat, 1) }.max() ?? 1
         HStack(alignment: .bottom, spacing: isLarge ? 9 : 7) {
             ForEach(0..<7, id: \.self) { index in
-                column(index, day: days[index], maxGrams: maxGrams)
+                if let onSelect {
+                    Button { onSelect(index) } label: {
+                        column(index, day: days[index], maxGrams: maxGrams)
+                            .overlay {
+                                if selected == index {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(Theme.textPrimary, lineWidth: 1.5)
+                                        .padding(-4)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(CoachingFormat.weekdayName(CoachingFormat.mondayFirstWeekdays[index])), \(Formatters.kcal(days[index].calories))")
+                    .accessibilityHint("Changer l'objectif")
+                } else {
+                    column(index, day: days[index], maxGrams: maxGrams)
+                }
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: onSelect == nil ? .ignore : .contain)
         .accessibilityLabel(accessibilityText)
     }
 

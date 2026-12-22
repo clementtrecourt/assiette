@@ -79,6 +79,20 @@ private struct DashboardContent: View {
     private var profile: UserProfile? { profiles.first }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.onChange(of: appState.keypad?.id) { _, id in
+                guard let id else { return }
+                Task { @MainActor in
+                    // Once the keypad has taken its place.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    withAnimation(.quick) { proxy.scrollTo(id, anchor: .bottom) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         let todayEntries = recentEntries.filter { $0.day.startOfDay == today }
         let totals = NutrientValues.sum(todayEntries.map(\.nutrients))
         let targets = DashboardTargets(profile: profile, day: today, overrides: overrides)
@@ -141,7 +155,8 @@ private struct DashboardContent: View {
                     .frame(maxWidth: .infinity)
                     // MF: dots 17-18 pt under the raised panel.
                     .padding(.top, 18)
-                DashboardNextStep(entries: recentEntries, left: targets.calories - totals.calories)
+                DashboardLogger(entries: recentEntries, weights: weights, left: targets.calories - totals.calories)
+                    .padding(.top, 16)
                 trendsSection(goal: goal, todayKcal: totals.calories)
                     // Dots 4 pt lower: heading kept in place (cap 26 pt under the dots).
                     .padding(.top, 16)
@@ -268,6 +283,7 @@ private struct DashboardContent: View {
                     Text("Mangé").tag(false)
                     Text("Restant").tag(true)
                 }
+                Button("Raccourcis", systemImage: "plus.circle") { appState.showingShortcuts = true }
             } label: {
                 Image("Glyph-reglage")
                     .frame(width: 40, height: 40)

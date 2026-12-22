@@ -46,6 +46,18 @@ enum DemoSupport {
         }
     }
 
+    /// `-morning`: pretends it is 7:30, before today's weigh-in and breakfast.
+    static var isMorning: Bool { arguments.contains("-morning") }
+
+    /// The time the suggestions are made for.
+    static var now: Date {
+        guard isMorning else { return .now }
+        return Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: .now) ?? .now
+    }
+
+    /// Keypad opened at launch (`-keypad food|entry|day`).
+    static var keypad: String? { value(after: "-keypad") }
+
     /// Planning tool opened at launch (`-startTool solver|week|roadmap|…`).
     static var startTool: AppTool? { value(after: "-startTool").flatMap(AppTool.init(rawValue:)) }
 
@@ -81,6 +93,12 @@ enum DemoSupport {
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         guard isDemo else { return }
+        if isMorning {
+            let today = Date.now.startOfDay
+            for weight in (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [] where weight.date >= today { context.delete(weight) }
+            for entry in (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? [] where entry.day >= today { context.delete(entry) }
+            try? context.save()
+        }
         let existing = (try? context.fetchCount(FetchDescriptor<JournalEntry>())) ?? 0
         guard existing == 0 else { return }
 

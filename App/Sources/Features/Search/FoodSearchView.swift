@@ -5,8 +5,8 @@ import UIKit
 /// Search mode of the add flow: search the OpenNutrition database (French words are
 /// translated) and the user's own foods. With an empty query: Favoris (one tap logs),
 /// "Souvent à 9 h" (foods usually logged around this hour) and Récents.
-/// Tapping a row opens the quantity sheet (`AddEntrySheet`); the round "+" checks the row,
-/// and "Ajouter (n)" logs every checked food with its usual quantity.
+/// Tapping a row opens the quantity sheet (`AddEntrySheet`); the round "+" logs the usual quantity
+/// at once and leaves the keypad ready to correct it. The page stays open for the next food.
 ///
 /// `FoodSearchView(context:isSheet:)` is the standalone version (place it inside a
 /// NavigationStack: navigation title, "Fermer" and meal menu). `AddFlowView` embeds it with
@@ -45,8 +45,10 @@ struct FoodSearchView: View {
     @State private var dismissAfterSheet = false
     @State private var refocusAfterSheet = false
     @State private var loggedCount = 0
-    /// Checked foods (multi-select), in the order they were checked.
-    @State private var selection: [SearchSelection] = []
+    /// Foods logged since the page opened (food id → entry).
+    @State private var logged: [String: UUID] = [:]
+    @State private var keypad: KeypadSession?
+    @State private var undo: UndoNotice?
     @FocusState private var isSearchFocused: Bool
 
     init(context: LogContext, isSheet: Bool) {
@@ -185,7 +187,7 @@ struct FoodSearchView: View {
     }
 
     private func isSelected(_ item: FoodItem) -> Bool {
-        selection.contains { $0.id == item.id }
+        logged[item.id] != nil
     }
 
     // MARK: Body
@@ -219,7 +221,9 @@ struct FoodSearchView: View {
             sheetContent(sheet)
         }
         .sensoryFeedback(.success, trigger: loggedCount)
-        .sensoryFeedback(.selection, trigger: selection.count)
+        .onChange(of: isSearchFocused) { _, focused in
+            if focused { keypad = nil }
+        }
     }
 
     private func content(text: String, custom: [CustomFood], recent: [String: Double]) -> some View {
@@ -318,18 +322,19 @@ struct FoodSearchView: View {
 
     private func bottomBar(showsChips: Bool) -> some View {
         VStack(spacing: 10) {
+            UndoStrip(notice: $undo)
             if showsChips {
                 filterChips
             }
             HStack(spacing: 8) {
                 searchField
-                // Always shown, like the reference's "Log Foods"; logs the checked foods.
-                addSelectionButton
+                doneButton
             }
             .padding(.horizontal, 16)
+            DockKeypad(session: $keypad)
         }
-        .padding(.top, 10)
-        .padding(.bottom, 10)
+        .padding(.top, undo == nil ? 10 : 0)
+        .padding(.bottom, keypad == nil ? 10 : 0)
         .frame(maxWidth: .infinity)
         .background {
             Theme.raised.ignoresSafeArea(.container, edges: .bottom)
@@ -348,7 +353,7 @@ struct FoodSearchView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .tint(Theme.textPrimary)
                 .focused($isSearchFocused)
-                .submitLabel(selection.isEmpty ? .search : .done)
+                .submitLabel(.search)
                 .onSubmit(submit)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -369,21 +374,23 @@ struct FoodSearchView: View {
         .onTapGesture { isSearchFocused = true }
     }
 
-    private var addSelectionButton: some View {
-        Button(action: logSelection) {
-            Text(selection.isEmpty ? "Ajouter" : "Ajouter (\(selection.count))")
+    /// Nothing left to confirm: closes the page.
+    private var doneButton: some View {
+        Button {
+            isSearchFocused = false
+            keypad = nil
+            finishAfterLogging()
+        } label: {
+            Text("Terminé")
                 .font(Theme.font(16, .medium, relativeTo: .body))
-                .monospacedDigit()
                 .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, 18)
-                .frame(minWidth: 112)
                 .frame(height: 49)
                 .background(Theme.accent, in: Capsule())
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel("Ajouter \(selection.count) aliment\(selection.count > 1 ? "s" : "") au journal")
     }
 
     private var clearButton: some View {
@@ -532,7 +539,7 @@ struct FoodSearchView: View {
         let item = favorite.item
         let grams = usualGrams(for: item, recent: recent)
         return Button {
-            logFoods([SearchSelection(item: item, grams: grams)])
+            log(item, grams: grams)
         } label: {
             SearchFavoriteTile(item: item)
         }
@@ -636,8 +643,10 @@ struct FoodSearchView: View {
     }
 
     /// Icon tile, name, "🔥 kcal · G · P · L · quantity", trailing round "+" / check.
-    private func foodRow(_ item: FoodItem, grams: Double, highlight: String? = nil) -> some View {
+    private func foodRow(_ item: FoodItem, grams usual: Double, highlight: String? = nil) -> some View {
         let checked = isSelected(item)
+        let entryID = logged[item.id]
+        let grams = entryID.flatMap { id in recentEntries.first { $0.id == id }?.grams } ?? usual
         return HStack(spacing: 0) {
             Button {
                 open(item)
@@ -653,7 +662,7 @@ struct FoodSearchView: View {
                 SearchCheckCircle(isOn: checked)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(checked ? "Décocher \(item.name)" : "Cocher \(item.name)")
+            .accessibilityLabel(checked ? "Retirer \(item.name)" : "Noter \(item.name)")
         }
         // MF: the row divider starts under the name, not under the icon.
         .alignmentGuide(.listRowSeparatorLeading) { _ in FoodRowView.textLeading }
@@ -721,39 +730,44 @@ struct FoodSearchView: View {
         activeSheet = .add(item)
     }
 
+    /// Round "+": logs, or takes back what was logged from here.
     private func toggle(_ item: FoodItem, grams: Double) {
-        if let index = selection.firstIndex(where: { $0.id == item.id }) {
-            selection.remove(at: index)
+        if let id = logged[item.id] {
+            QuickLog.delete([id], in: modelContext)
+            logged[item.id] = nil
+            keypad = nil
+            undo = nil
         } else {
-            selection.append(SearchSelection(item: item, grams: grams))
+            log(item, grams: grams)
         }
     }
 
-    /// Return key: logs the checked foods, or opens the first result.
+    /// Return key: opens the first result.
     private func submit() {
-        if !selection.isEmpty {
-            logSelection()
-        } else if let first = results.first, !trimmedQuery.isEmpty {
-            open(first)
-        }
+        if let first = results.first, !trimmedQuery.isEmpty { open(first) }
     }
 
-    private func logSelection() {
-        logFoods(selection)
-    }
-
-    /// Logs foods with the given quantities at the context time, then closes.
-    private func logFoods(_ foods: [SearchSelection]) {
-        guard !foods.isEmpty else { return }
-        for food in foods {
-            modelContext.insert(JournalEntry(item: food.item, grams: food.grams, day: context.day,
-                                             meal: context.meal, at: context.time))
-        }
-        try? modelContext.save()
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        selection = []
+    /// Logs one food at the context time. The field empties for the next one, and the keypad takes
+    /// the place of the keyboard to correct the quantity.
+    private func log(_ item: FoodItem, grams: Double) {
+        let context = modelContext
+        let id = QuickLog.add(item, grams: grams, at: self.context, in: context)
+        logged[item.id] = id
+        query = ""
         isSearchFocused = false
-        finishAfterLogging()
+        withAnimation(.quick) {
+            undo = UndoNotice(text: item.source == .quickAdd ? "\(item.name) noté" : QuickLog.summary(item, grams: grams)) {
+                QuickLog.delete([id], in: context)
+                logged[item.id] = nil
+                keypad = nil
+            }
+            // A quick add has no weight to correct.
+            keypad = item.source == .quickAdd ? nil : KeypadSession.grams(id: "food:\(item.id)", name: item.name, unit: item.unitSymbol,
+                                                             usual: grams, current: grams) { value in
+                undo = nil
+                QuickLog.setGrams(value ?? grams, of: id, in: context)
+            }
+        }
     }
 
     private func finishAfterLogging() {
@@ -776,13 +790,6 @@ struct FoodSearchView: View {
 }
 
 // MARK: - Private helpers
-
-/// One checked food and the quantity it will be logged with.
-private struct SearchSelection: Identifiable {
-    let item: FoodItem
-    let grams: Double
-    var id: String { item.id }
-}
 
 private struct SearchQueryKey: Equatable {
     let text: String

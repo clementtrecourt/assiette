@@ -157,6 +157,9 @@ struct TodayDayContent: View {
     @State private var showMore = false
     /// Action chosen in the "Plus" sheet, run once the sheet has closed (one sheet at a time).
     @State private var pendingMoreAction: TodayMoreAction?
+    /// Food being dragged by its handle, the finger and the hour under it.
+    @State private var drag: (id: UUID, y: CGFloat, hour: Int)?
+    @State private var hourFrames = TodayHourFrames()
     @AppStorage("today.hideEmptyHours") private var hideEmptyHours = false
     /// Current clock hour, refreshed at every hour change (current-hour pill).
     @State private var nowHour = Calendar.current.component(.hour, from: .now)
@@ -206,7 +209,16 @@ struct TodayDayContent: View {
                     guard !Task.isCancelled else { return }
                     scrollToInitialHour(proxy)
                 }
+                .onChange(of: appState.keypad?.id) { _, id in
+                    guard let entry = entries.first(where: { Self.keypadID($0) == id }) else { return }
+                    let target = entry.persistentModelID
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(120))
+                        withAnimation(.quick) { proxy.scrollTo(target, anchor: .center) }
+                    }
+                }
         }
+        .overlay { dragLabel }
         .safeAreaInset(edge: .top, spacing: 0) {
             pinnedTop(totals: totals, targets: targets)
         }
@@ -306,8 +318,17 @@ struct TodayDayContent: View {
                 let hourEntries = buckets.entries(at: hour)
                 TodayHourRow(hour: hour,
                              isNow: hour == current,
-                             totals: hourEntries.isEmpty ? nil : buckets.totalsByHour[hour]) {
+                             totals: hourEntries.isEmpty ? nil : buckets.totalsByHour[hour],
+                             isTarget: drag?.hour == hour) {
                     add(at: hour)
+                }
+                .background {
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { hourFrames.set(geo.frame(in: .global).minY, for: hour) }
+                            .onChange(of: geo.frame(in: .global).minY) { _, top in hourFrames.set(top, for: hour) }
+                            .onDisappear { hourFrames.set(nil, for: hour) }
+                    }
                 }
                 .background(TodayTimelineLine(top: hour != hours.first, bottom: hour != hours.last || !hourEntries.isEmpty))
                 .todayListRow()
@@ -375,6 +396,12 @@ struct TodayDayContent: View {
             TodayEntryCard(entry: entry)
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            TodayEntryControls(entry: entry, isEditing: appState.keypad?.id == Self.keypadID(entry),
+                               onQuantity: { editQuantity(entry) },
+                               onDrag: { dragged(entry, to: $0) })
+        }
+        .opacity(drag?.id == entry.id ? 0.4 : 1)
         .contentShape(.contextMenuPreview,
                       RoundedRectangle(cornerRadius: TodayTimelineMetrics.cardRadius, style: .continuous))
         .contextMenu {
@@ -392,7 +419,7 @@ struct TodayDayContent: View {
             }
             .tint(.red)
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 duplicate(entry)
             } label: {
@@ -556,10 +583,59 @@ struct TodayDayContent: View {
             ?? start.addingTimeInterval(TimeInterval(h * 3600 + m * 60 + s))
     }
 
+    private static func keypadID(_ entry: JournalEntry) -> String { "entry:\(entry.id.uuidString)" }
+
+    /// Quantity corrected in place, applied while typing.
+    private func editQuantity(_ entry: JournalEntry) {
+        let before = entry.grams, id = entry.id, context = modelContext
+        appState.undo = nil
+        appState.openKeypad(.grams(id: Self.keypadID(entry), name: entry.name, unit: entry.isLiquid ? "ml" : "g",
+                                   usual: before, current: before) { grams in
+            QuickLog.setGrams(grams ?? before, of: id, in: context)
+        })
+    }
+
+    private func dragged(_ entry: JournalEntry, to y: CGFloat?) {
+        if let y {
+            guard let hour = hourFrames.hour(at: y) else { return }
+            if hour != drag?.hour { UISelectionFeedbackGenerator().selectionChanged() }
+            drag = (entry.id, y, hour)
+        } else {
+            let hour = drag?.hour
+            drag = nil
+            if let hour, hour != Calendar.current.component(.hour, from: entry.createdAt) { move(entry, toHour: hour) }
+        }
+    }
+
+    /// Hour under the finger, just above it.
+    @ViewBuilder
+    private var dragLabel: some View {
+        if let drag {
+            GeometryReader { geo in
+                Text(TodayTimeFormat.hour(drag.hour))
+                    .font(Theme.font(18, .bold, relativeTo: .headline))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.onAccent)
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
+                    .background(Theme.accent, in: Capsule())
+                    .position(x: geo.size.width / 2, y: drag.y - geo.frame(in: .global).minY - 44)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
     private func delete(_ entry: JournalEntry) {
+        let item = entry.item, grams = entry.grams, day = entry.day, meal = entry.meal, time = entry.createdAt
+        let context = modelContext
+        appState.closeKeypad()
         withAnimation {
-            modelContext.delete(entry)
-            try? modelContext.save()
+            context.delete(entry)
+            try? context.save()
+            appState.undo = UndoNotice(text: "\(item.name) supprimé") {
+                context.insert(JournalEntry(item: item, grams: grams, day: day, meal: meal, at: time))
+                try? context.save()
+            }
         }
         impactTick += 1
     }
@@ -568,9 +644,11 @@ struct TodayDayContent: View {
     private func duplicate(_ entry: JournalEntry) {
         let time = sameTime(of: entry.createdAt, on: day).addingTimeInterval(1)
         let copy = JournalEntry(item: entry.item, grams: entry.grams, day: day, meal: entry.meal, at: time)
+        let id = copy.id, context = modelContext
         withAnimation {
-            modelContext.insert(copy)
-            try? modelContext.save()
+            context.insert(copy)
+            try? context.save()
+            appState.undo = UndoNotice(text: "\(entry.name) dupliqué") { QuickLog.delete([id], in: context) }
         }
         successTick += 1
     }
@@ -587,10 +665,17 @@ struct TodayDayContent: View {
     /// Moves an entry to another hour of its day (keeps the minutes); the meal follows the time.
     private func move(_ entry: JournalEntry, toHour hour: Int) {
         let time = sameTime(of: entry.createdAt, on: entry.day, hour: hour)
+        let before = (time: entry.createdAt, meal: entry.meal), id = entry.id, context = modelContext
         withAnimation {
             entry.createdAt = time
             entry.meal = Meal.suggested(for: time)
-            try? modelContext.save()
+            try? context.save()
+            appState.undo = UndoNotice(text: "\(entry.name) à \(TodayTimeFormat.hour(hour))") {
+                guard let entry = QuickLog.entry(id, in: context) else { return }
+                entry.createdAt = before.time
+                entry.meal = before.meal
+                try? context.save()
+            }
         }
         impactTick += 1
     }
@@ -679,6 +764,10 @@ struct TodayDayContent: View {
     private func presentDemoSheetIfNeeded() async {
         guard !didRunDemoSheet else { return }
         didRunDemoSheet = true
+        if DemoSupport.keypad == "entry" {
+            try? await Task.sleep(for: .seconds(2))
+            if let entry = entries.first { editQuantity(entry) }
+        }
         guard let name = DemoSupport.startSheet else { return }
         try? await Task.sleep(for: .milliseconds(500))
         let context = LogContext(day: appState.selectedDay, meal: Meal.suggested())

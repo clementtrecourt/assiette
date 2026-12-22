@@ -95,10 +95,59 @@ private struct ProgramContent: View {
     private var currentKg: Double { trendKg ?? weights.last?.kg ?? profile.weightKg }
     private var weeklyCheckIns: [CoachingCheckIn] { checkIns.filter(\.isWeekly) }
 
+    private static let cardID = "program-card"
+
+    /// Day whose target is being typed on the docked keypad.
+    private var editedDay: Int? {
+        appState.keypad.flatMap { $0.id.hasPrefix("day:") ? Int($0.id.dropFirst(4)) : nil }
+    }
+
     var body: some View {
+        ScrollViewReader { proxy in
+            list.onChange(of: editedDay) { _, day in
+                guard day != nil else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    withAnimation(.quick) { proxy.scrollTo(Self.cardID, anchor: .top) }
+                }
+            }
+        }
+    }
+
+    /// Target of one weekday typed on the week itself, applied while typing.
+    private func editDay(_ index: Int) {
+        let day = index + 1
+        let before = overrides.values[day]
+        let usual = ProgramPreferences.current.dayTargets(weekday: index, calories: profile.calorieTarget, protein: profile.proteinTarget,
+                                                          carbs: profile.carbsTarget, fat: profile.fatTarget, overrides: overrides).calories
+        let name = CoachingFormat.capitalized(CoachingFormat.weekdayName(CoachingFormat.mondayFirstWeekdays[index]))
+        appState.undo = nil
+        appState.openKeypad(KeypadSession(
+            id: "day:\(index)",
+            label: { digits, _ in "\(name) : \(Formatters.kcal(digits.isEmpty ? usual : EngineTyping.dailyCalories(digits, usual: usual)))" },
+            onChange: { digits, _ in
+                let kcal = Int(EngineTyping.dailyCalories(digits, usual: usual))
+                // Out of range while the number is still being typed: wait for the next digit.
+                if digits.isEmpty {
+                    WeekdayCalorieTargets.set(before, forISOWeekday: day)
+                } else if WeekdayCalorieTargets.allowedCalories.contains(kcal) {
+                    WeekdayCalorieTargets.set(kcal, forISOWeekday: day)
+                }
+            },
+            onClose: {
+                let now = WeekdayCalorieTargets.current.values[day]
+                guard now != before else { return }
+                appState.undo = UndoNotice(text: "\(name) : \(Formatters.kcal(now.map(Double.init) ?? usual))") {
+                    WeekdayCalorieTargets.set(before, forISOWeekday: day)
+                }
+            }))
+    }
+
+    private var list: some View {
         List {
             Section {
                 programCard
+                    .id(Self.cardID)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             } header: {
@@ -210,6 +259,10 @@ private struct ProgramContent: View {
         }
         .task {
             // CI screenshots: -startTab program -startSheet wizard | wizard-summary | goal-new | goal-rate
+            if DemoSupport.keypad == "day" {
+                try? await Task.sleep(for: .seconds(2))
+                editDay(5)
+            }
             guard let sheet = DemoSupport.startSheet else { return }
             if sheet.hasPrefix("wizard") { wizard = .edit }
             if sheet == "goal-new" { goalFlowIsNew = true }
@@ -442,7 +495,7 @@ private struct ProgramContent: View {
             CoachingWeekColumns(calories: profile.calorieTarget, carbs: profile.carbsTarget,
                                 protein: profile.proteinTarget, fat: profile.fatTarget,
                                 todayIndex: CoachingFormat.mondayIndex(of: .now),
-                                excludedDays: excludedDays)
+                                excludedDays: excludedDays, selected: editedDay, onSelect: editDay)
                 // MF (aligned pair): chip tops 23 pt under the subtitle cap top.
                 .padding(.top, 6)
             cardHairline

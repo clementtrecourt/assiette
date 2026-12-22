@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 enum AppTab: Hashable {
     /// `add` is the central "+" tab: selecting it opens the shortcuts sheet (RootView reverts the
@@ -51,6 +52,10 @@ final class AppState {
     var showingShortcuts = false
     /// Weekly check-in sheet.
     var showingCheckIn = false
+    /// Number being typed on the keypad docked in the main tabs (nil = the search bar is there).
+    var keypad: KeypadSession?
+    /// Last thing done in one tap from the main tabs, while it can still be undone.
+    var undo: UndoNotice?
     /// Planning tool shown full page (nil = none).
     var tool: AppTool?
     /// A dashboard detail screen is pushed: the floating search bar of the Accueil tab hides,
@@ -59,6 +64,17 @@ final class AppState {
 
     /// Context for adding food: the selected journal day + meal suggested by the clock.
     var addTabContext: LogContext { LogContext(day: selectedDay, meal: .suggested()) }
+
+    func openKeypad(_ session: KeypadSession) {
+        closeKeypad()
+        withAnimation(.quick) { keypad = session }
+    }
+
+    /// Closes without running `onClose`, which stands for the user pressing the close key.
+    func closeKeypad() {
+        guard keypad != nil else { return }
+        withAnimation(.quick) { keypad = nil }
+    }
 
     /// Opens the add sheet. Without a context: the journal's selected day, now.
     func presentAdd(_ mode: AddMode, context: LogContext? = nil) {

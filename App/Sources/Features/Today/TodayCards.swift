@@ -246,6 +246,8 @@ struct TodayHourRow: View {
     let hour: Int
     let isNow: Bool
     let totals: NutrientValues?
+    /// A food is being dragged over this slot.
+    var isTarget = false
     let onAdd: () -> Void
 
     var body: some View {
@@ -263,6 +265,7 @@ struct TodayHourRow: View {
         .padding(.leading, TodayTimelineMetrics.leading)
         .padding(.trailing, TodayTimelineMetrics.pillTrailing)
         .frame(height: TodayTimelineMetrics.hourRowHeight)
+        .background(isTarget ? Theme.calories.opacity(0.22) : .clear)
         .accessibilityElement(children: .contain)
     }
 
@@ -356,13 +359,16 @@ struct TodayHourChips: View {
 /// Food card: icon tile, name, "kcal · G · P · L · quantity", round edit button (visual: the
 /// whole card opens the edit sheet).
 struct TodayEntryCard: View {
+    /// Room kept at the trailing edge for `TodayEntryControls`, drawn over the card.
+    static let controlsWidth: CGFloat = 92
+
     let entry: JournalEntry
     /// "Masquer les détails" (journal "Plus" sheet): name only.
     @AppStorage("today.hideFoodDetails") private var hideDetails = false
 
     var body: some View {
         let nutrients = entry.nutrients
-        HStack(spacing: 14) {
+        HStack(spacing: 11) {
             icon
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.name)
@@ -377,15 +383,10 @@ struct TodayEntryCard: View {
                         .minimumScaleFactor(0.8)
                 }
             }
-            Spacer(minLength: 6)
-            Image(systemName: "pencil")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Theme.raised2))
+            Spacer(minLength: 0)
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, Self.controlsWidth)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -414,11 +415,66 @@ struct TodayEntryCard: View {
         let macros = Theme.macroOrder
             .map { "\(Formatters.number(nutrients.value($0), maxFractionDigits: 0))\(Theme.letter(for: $0))" }
             .joined(separator: "  ")
-        var tail = "  " + macros
-        if entry.source != .quickAdd {
-            tail += "  •  " + entry.quantityDescription
+        return (kcal + Text("  " + macros)).foregroundStyle(Theme.textBody)
+    }
+}
+
+/// Quantity (tap: keypad) and handle (drag: another hour) over a food card.
+struct TodayEntryControls: View {
+    let entry: JournalEntry
+    let isEditing: Bool
+    let onQuantity: () -> Void
+    /// Finger position in global coordinates, then nil when released.
+    let onDrag: (CGFloat?) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if entry.source != .quickAdd {
+                Button(action: onQuantity) {
+                    Text("\(Formatters.number(entry.grams, maxFractionDigits: 0)) \(entry.isLiquid ? "ml" : "g")")
+                        .font(Theme.font(14, .semibold, relativeTo: .subheadline))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(isEditing ? Theme.onAccent : Theme.textPrimary)
+                        .padding(.horizontal, 6)
+                        .frame(height: 32)
+                        .frame(minWidth: 46)
+                        .background(isEditing ? Theme.accent : Theme.raised2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Changer la quantité de \(entry.name), \(Formatters.number(entry.grams, maxFractionDigits: 0)) grammes")
+            }
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(width: 34)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                        .onChanged { onDrag($0.location.y) }
+                        .onEnded { _ in onDrag(nil) }
+                )
+                // The same action stays in the card's menu ("Changer l'heure").
+                .accessibilityHidden(true)
         }
-        return (kcal + Text(tail)).foregroundStyle(Theme.textBody)
+        .frame(maxWidth: TodayEntryCard.controlsWidth, alignment: .trailing)
+    }
+}
+
+/// Where the hour slots on screen are, so a dragged card knows which one it is over.
+final class TodayHourFrames {
+    private var tops: [Int: CGFloat] = [:]
+
+    func set(_ top: CGFloat?, for hour: Int) { tops[hour] = top }
+
+    /// Last slot starting above `y`; the first one when the finger is higher.
+    func hour(at y: CGFloat) -> Int? {
+        let sorted = tops.sorted { $0.value < $1.value }
+        return (sorted.last { $0.value <= y } ?? sorted.first)?.key
     }
 }
 
