@@ -112,6 +112,8 @@ private struct ProgramContent: View {
                 }
             }
         }
+        // Status bar strip, as on Accueil: scrolled content must not show through the clock.
+        .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Theme.raised) }
     }
 
     /// Target of one weekday typed on the week itself, applied while typing.

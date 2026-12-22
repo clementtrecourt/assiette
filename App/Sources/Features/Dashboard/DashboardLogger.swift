@@ -262,8 +262,12 @@ struct WeighInCard: View {
         }
         .onAppear { openIfNeeded(isDue) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { openIfNeeded(isDue) } }
-        // Weight arrived from Apple Health while the keypad was waiting.
-        .onChange(of: isDue) { _, due in if !due, isTyping { appState.closeKeypad() } }
+        .onChange(of: isDue) { _, due in
+            // Due after the page appeared: data still loading, or a new day with the app left open.
+            if due { openIfNeeded(true) }
+            // Weight arrived from Apple Health while the keypad was waiting.
+            if !due, isTyping { appState.closeKeypad() }
+        }
     }
 
     private func card(last: Double) -> some View {

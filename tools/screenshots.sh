@@ -13,11 +13,11 @@ shot() { # name, args...
   local name="$1"; shift
   xcrun simctl terminate "$SIM" "$BID" 2>/dev/null || true
   xcrun simctl launch "$SIM" "$BID" -demo "$@" >/dev/null
-  sleep "${WAIT:-8}"
+  sleep "${WAIT:-13}"
   xcrun simctl io "$SIM" screenshot --type=png "$OUT/$name.png" >/dev/null
   echo "captured $name"
 }
-WAIT=12 shot 01-journal -startTab today        # first launch seeds demo data
+WAIT=16 shot 01-journal -startTab today        # first launch seeds demo data
 shot 02-recherche -startTab today -startSheet search
 shot 03-fiche-aliment -startTab today -startSheet detail
 shot 04-ajout-quantite -startTab today -startSheet add
@@ -41,7 +41,7 @@ shot 13-objectif-rythme -startTab program -startSheet goal-rate
 for tool in solver week roadmap feast breakfast physique pots naming scale review; do
   shot "20-outil-$tool" -startTab progress -startTool "$tool"
 done
-WAIT=12 shot 29-widget -startTab progress -showWidget
+WAIT=16 shot 29-widget -startTab progress -showWidget
 shot 30-saisie-accueil -startTab progress -keypad food
 shot 31-saisie-journal -startTab today -keypad entry
 shot 32-saisie-objectif -startTab program -keypad day
