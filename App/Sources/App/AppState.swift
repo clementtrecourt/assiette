@@ -58,6 +58,8 @@ final class AppState {
     var sliding: SlideReadout?
     /// Last thing done in one tap from the main tabs, while it can still be undone.
     var undo: UndoNotice?
+    /// Backup file opened from another app, waiting to be read.
+    var openedFile: URL?
     /// Planning tool shown full page (nil = none).
     var tool: AppTool?
     /// A dashboard detail screen is pushed: the floating search bar of the Accueil tab hides,

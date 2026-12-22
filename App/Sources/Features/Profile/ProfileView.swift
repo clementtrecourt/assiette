@@ -335,7 +335,7 @@ private struct ProfileSettingsForm: View {
                 Button("OK") { ProfileKeyboard.dismiss() }
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+        .backupImporter(isPresented: $showImporter) { result in
             handleImport(result)
         }
         .confirmationDialog("Importer la sauvegarde", isPresented: $showImportChoice,

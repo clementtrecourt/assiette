@@ -239,7 +239,9 @@ struct RootView: View {
         .overlay(alignment: .top) { SlideReadoutView(readout: appState.sliding) }
         .overlay { if DemoSupport.showsWidget { DemoWidgetPreview() } }
         .slideCover(item: $appState.tool) { $0.page }
+        .modifier(OpenedBackupModifier(isReady: profiles.first?.hasCompletedOnboarding ?? false))
         .onOpenURL { url in
+            if url.isFileURL { appState.openedFile = url; return }
             guard let tool = AppTool(url: url) else { return }
             appState.showingShortcuts = false
             appState.tool = tool

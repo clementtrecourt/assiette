@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// First-launch setup, presented full screen until `UserProfile.hasCompletedOnboarding`.
 struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppState.self) private var appState
 
     private enum Step: Int, CaseIterable {
         case welcome, sex, birthYear, height, weight, activity, goal, summary
@@ -73,8 +74,13 @@ struct OnboardingView: View {
         .tint(Theme.accent)
         .sensoryFeedback(.selection, trigger: selectionTrigger)
         .sensoryFeedback(.success, trigger: finishTrigger)
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+        .backupImporter(isPresented: $showImporter) { result in
             restore(result)
+        }
+        .onChange(of: appState.openedFile, initial: true) { _, url in
+            guard let url else { return }
+            appState.openedFile = nil
+            restore(.success(url))
         }
         .alert("Erreur", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
