@@ -6,9 +6,16 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      job:
+        description: One job only (test, screenshots or ipa), or all
+        default: all
+      runner:
+        description: macOS machine
+        default: macos-15-intel
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.job || 'all' }}-${{ inputs.runner || 'default' }}
   cancel-in-progress: true
 
 env:
@@ -34,7 +41,8 @@ jobs:
   # Three independent jobs side by side. Intel machines: the arm64 pool can keep a job waiting for
   # an hour, then drop it.
   test:
-    runs-on: macos-15-intel
+    if: contains(fromJSON('["", "all", "test"]'), inputs.job || '')
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +94,8 @@ jobs:
         run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
 
   screenshots:
-    runs-on: macos-15-intel
+    if: contains(fromJSON('["", "all", "screenshots"]'), inputs.job || '')
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +158,8 @@ jobs:
         run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
 
   ipa:
-    runs-on: macos-15-intel
+    if: contains(fromJSON('["", "all", "ipa"]'), inputs.job || '')
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
