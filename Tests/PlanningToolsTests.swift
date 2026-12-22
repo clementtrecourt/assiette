@@ -75,6 +75,22 @@ final class PlanningToolsTests: XCTestCase {
         XCTAssertEqual(AssiettePlan.stored().ceilingKg, 81)
     }
 
+    func testBalanceStartsOnMondayAndAgainAfterAReset() throws {
+        let suite = "plan-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlanStore(defaults: defaults)
+        let thursday = try XCTUnwrap(EngineDayKey.date("2030-01-10"))
+        store.startCarryIfNeeded(today: thursday)
+        XCTAssertEqual(store.plan.carrySince, "2030-01-07")
+        XCTAssertEqual(AssiettePlan.stored(defaults).carrySince, "2030-01-07")
+        store.startCarryIfNeeded(today: thursday.adding(days: 7))
+        XCTAssertEqual(store.plan.carrySince, "2030-01-07", "the start never moves")
+        store.reset()
+        store.startCarryIfNeeded(today: thursday.adding(days: 7))
+        XCTAssertEqual(store.plan.carrySince, "2030-01-14")
+    }
+
     func testPlanWithMissingFieldsStillDecodes() throws {
         let plan = try JSONDecoder().decode(AssiettePlan.self, from: Data(#"{"ceilingKg":80,"waists":"oops"}"#.utf8))
         XCTAssertEqual(plan.ceilingKg, 80)
