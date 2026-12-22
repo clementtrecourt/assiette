@@ -393,6 +393,8 @@ struct NutritionSyncSettings: View {
                     }
                 SecureField("Clé d’écriture", text: $token).disabled(enabled)
                 Toggle("Synchroniser", isOn: Binding(get: { enabled }, set: { active in
+                    // Copied text often brings a space or a line break along.
+                    token = token.trimmingCharacters(in: .whitespacesAndNewlines)
                     if active && !SyncCredential.save(token) { status = "Clé impossible à enregistrer."; return }
                     enabled = active
                     status = active ? "En attente" : ""
