@@ -161,6 +161,7 @@ struct ReviewView: View {
     private func decision(_ week: Week, _ profile: UserProfile) -> some View {
         let result = EngineReview.decide(phase: store.plan.phase(on: .now), today: Date.now.startOfDay, rate: week.weightChange,
                                          surplus: week.surplus, peakSurplus: week.peakSurplus)
+        let isGain = store.plan.phase(on: .now)?.isGain ?? true
         switch result {
         case .noPhase:
             ToolVerdict(title: "Pas de décision", detail: "Ajoutez votre plan dans « Cap » pour comparer la semaine au rythme visé.")
@@ -169,9 +170,9 @@ struct ReviewView: View {
         case .keep:
             ToolVerdict(title: "Garder les objectifs", detail: "Le poids suit le rythme prévu.", color: Theme.good)
         case .keepFixPeaks:
-            ToolVerdict(title: "Garder les objectifs", detail: "Le poids monte trop vite, mais le surplus vient surtout de \(ProfileBackup.plural(week.peaks.count, "gros jour", "gros jours")). C'est là qu'il faut agir.", color: Theme.fat)
-        case .add(let kcal): change(kcal, week, profile, reason: "Le poids est sous le rythme prévu.")
-        case .remove(let kcal): change(-kcal, week, profile, reason: "Le poids dépasse le rythme prévu.")
+            ToolVerdict(title: "Garder les objectifs", detail: "Le poids est au-dessus du rythme prévu, mais le surplus vient surtout de \(ProfileBackup.plural(week.peaks.count, "gros jour", "gros jours")). C'est là qu'il faut agir.", color: Theme.fat)
+        case .add(let kcal): change(kcal, week, profile, reason: isGain ? "Le poids monte moins vite que prévu." : "Le poids descend plus vite que prévu.")
+        case .remove(let kcal): change(-kcal, week, profile, reason: isGain ? "Le poids monte plus vite que prévu." : "Le poids descend moins vite que prévu.")
         }
     }
 
