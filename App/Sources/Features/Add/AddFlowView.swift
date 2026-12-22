@@ -354,6 +354,7 @@ struct AddShortcutsSheet: View {
     @State private var nested: AddShortcutsDestination?
     /// Add mode to open once this sheet has finished closing (one sheet at a time).
     @State private var pendingMode: AddMode?
+    @State private var pendingTool: AppTool?
     @State private var contentHeight: CGFloat = 300
 
     init() {
@@ -371,6 +372,12 @@ struct AddShortcutsSheet: View {
         VStack(spacing: 0) {
             header
             actions
+            row(title: AppTool.solver.title, subtitle: "dîner au gramme", systemImage: AppTool.solver.symbol, color: AppTool.solver.color) {
+                open(.solver)
+            }
+            row(title: AppTool.pots.title, subtitle: "cuit d'avance", systemImage: AppTool.pots.symbol, color: AppTool.pots.color) {
+                open(.pots)
+            }
             row(title: "Pesée", subtitle: weightSubtitle, systemImage: "scalemass.fill", color: Theme.weight) {
                 nested = .weight
             }
@@ -407,6 +414,9 @@ struct AddShortcutsSheet: View {
             if let mode = pendingMode {
                 pendingMode = nil
                 appState.presentAdd(mode)
+            } else if let tool = pendingTool {
+                pendingTool = nil
+                appState.tool = tool
             }
         }
     }
@@ -518,6 +528,11 @@ struct AddShortcutsSheet: View {
     /// Closes this sheet, then opens the add sheet once it is gone (see `onDisappear`).
     private func open(_ mode: AddMode) {
         pendingMode = mode
+        appState.showingShortcuts = false
+    }
+
+    private func open(_ tool: AppTool) {
+        pendingTool = tool
         appState.showingShortcuts = false
     }
 }

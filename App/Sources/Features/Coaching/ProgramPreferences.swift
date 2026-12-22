@@ -162,14 +162,22 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
     static let storageKey = "program.weekdayCalorieTargets"
     static let allowedCalories = 800...10000
     private(set) var values: [Int: Int] = [:]
+    /// One-off targets ("yyyy-MM-dd"), e.g. a party day. They win over the weekday's target.
+    var dated: [String: Int] = [:]
+    /// Weekly balance per day (start of day). Only set for the screens (`WeekBalanceModifier`):
+    /// `current`, used by the server report, holds the planned targets.
+    var carry: [Date: Double] = [:]
 
-    init(data: Data? = nil) {
+    init(data: Data? = nil, dated: [String: Int] = [:]) {
+        self.dated = dated.filter { Self.allowedCalories.contains($0.value) }
         if let data, let decoded = try? JSONDecoder().decode([Int: Int].self, from: data) {
             values = decoded.filter { (1...7).contains($0.key) && Self.allowedCalories.contains($0.value) }
         }
     }
 
-    static var current: Self { Self(data: UserDefaults.standard.data(forKey: storageKey)) }
+    static var current: Self {
+        Self(data: UserDefaults.standard.data(forKey: storageKey), dated: AssiettePlan.stored().datedTargets)
+    }
 
     /// Set or clear just one day, leaving the program and other weekdays alone.
     @MainActor @discardableResult
@@ -188,7 +196,11 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
     }
 
     func calories(on day: Date) -> Double? {
-        values[CoachingFormat.mondayIndex(of: day) + 1].map(Double.init)
+        (dated[EngineDayKey.string(day)] ?? values[CoachingFormat.mondayIndex(of: day) + 1]).map(Double.init)
+    }
+
+    func carry(on day: Date) -> Double {
+        carry.isEmpty ? 0 : carry[day.startOfDay] ?? 0
     }
 }
 
@@ -292,11 +304,12 @@ struct ProgramPreferences: Codable, Equatable, Sendable {
     /// Targets of one weekday: protein and fat stay constant, carbs absorb the calorie shift
     /// (fat does on keto).
     func dayTargets(weekday index: Int, calories: Double, protein: Double, carbs: Double, fat: Double,
-                    overrides: WeekdayCalorieTargets = .current)
+                    overrides: WeekdayCalorieTargets = .current, on day: Date? = nil)
         -> (calories: Double, protein: Double, carbs: Double, fat: Double)
     {
         let index = min(max(index, 0), 6)
-        let kcal = overrides.values[index + 1].map(Double.init) ?? weekCalories(average: calories)[index]
+        let kcal = (day.flatMap(overrides.calories(on:)) ?? overrides.values[index + 1].map(Double.init)
+            ?? weekCalories(average: calories)[index]) + (day.map(overrides.carry(on:)) ?? 0)
         let delta = kcal - calories
         guard delta != 0 else { return (calories, protein, carbs, fat) }
         if let split = collaborativeSplit, split.isValid {
@@ -321,7 +334,7 @@ extension CoachingCheckIn {
         }
         let t = preferences.dayTargets(weekday: CoachingFormat.mondayIndex(of: day),
                                        calories: calorieTarget, protein: proteinTarget,
-                                       carbs: carbsTarget, fat: fatTarget, overrides: overrides)
+                                       carbs: carbsTarget, fat: fatTarget, overrides: overrides, on: day)
         return NutrientValues([.calories: t.calories, .protein: t.protein,
                                .carbohydrates: t.carbs, .totalFat: t.fat])
     }
@@ -333,7 +346,7 @@ extension UserProfile {
                  overrides: WeekdayCalorieTargets = .current) -> NutrientValues {
         let t = preferences.dayTargets(weekday: CoachingFormat.mondayIndex(of: day),
                                        calories: calorieTarget, protein: proteinTarget,
-                                       carbs: carbsTarget, fat: fatTarget, overrides: overrides)
+                                       carbs: carbsTarget, fat: fatTarget, overrides: overrides, on: day)
         return NutrientValues([
             .calories: t.calories, .protein: t.protein,
             .carbohydrates: t.carbs, .totalFat: t.fat, .dietaryFiber: fiberTarget,

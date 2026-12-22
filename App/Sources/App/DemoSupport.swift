@@ -8,6 +8,7 @@ import SwiftData
 ///   -startSheet <name>    search | scan | quickadd | detail | add   (presented from the journal)
 ///                         wizard | wizard-summary                 (presented from Programme)
 ///   -startRoute <name>    expenditure | weight | goal | balance  (pushed on Accueil)
+///   -startTool <name>     solver | week | roadmap | …         (any `AppTool`)
 ///   -updateBanner         show the "new version" banner with a fake build
 enum DemoSupport {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
@@ -44,6 +45,9 @@ enum DemoSupport {
         default: nil
         }
     }
+
+    /// Planning tool opened at launch (`-startTool solver|week|roadmap|…`).
+    static var startTool: AppTool? { value(after: "-startTool").flatMap(AppTool.init(rawValue:)) }
 
     /// A food used for the "detail" / "add" demo sheets.
     static var sampleItem: FoodItem {
@@ -123,6 +127,28 @@ enum DemoSupport {
                                        kg: (kg * 10).rounded() / 10))
             for _ in 0..<(offset == 0 ? 5 : 8) { context.insert(WaterEntry(day: day, ml: 250)) }
         }
+        for (offset, carbs) in [(2, 180.0), (3, 180), (5, 20)] {
+            let values = NutrientValues([.calories: carbs * 4 + 300, .carbohydrates: carbs, .protein: 60, .totalFat: 7])
+            let meal = FoodItem(source: .quickAdd, ref: nil, name: NamingView.unnamed, per100: values)
+            context.insert(JournalEntry(item: meal, grams: 100, day: today.adding(days: -offset), meal: .dinner))
+        }
+        var plan = AssiettePlan()
+        plan.carrySince = EngineDayKey.string(today.adding(days: -14))
+        plan.phases = [
+            RoadmapPhase(name: "Sèche", start: EngineDayKey.string(today.adding(days: -30)),
+                         end: EngineDayKey.string(today.adding(days: 40)), kcal: 2200, slowRate: -0.4, fastRate: -0.6),
+            RoadmapPhase(name: "Prise lente", start: EngineDayKey.string(today.adding(days: 41)),
+                         end: EngineDayKey.string(today.adding(days: 150)), kcal: 2800, slowRate: 0.15, fastRate: 0.3),
+        ]
+        plan.ceilingKg = 80
+        plan.goalLowKg = 79
+        plan.goalHighKg = 80
+        plan.waists = [.init(day: EngineDayKey.string(today.adding(days: -21)), cm: 86),
+                       .init(day: EngineDayKey.string(today.adding(days: -7)), cm: 84.8)]
+        plan.pots = [.init(name: "Grande casserole", grams: 760)]
+        plan.batches = [.init(name: "Riz basmati", cookedOn: EngineDayKey.string(today), cookedGrams: 1060,
+                              per100: NutrientValues([.calories: 132, .carbohydrates: 28.5, .protein: 2.7, .totalFat: 0.3]))]
+        PlanStore.shared.plan = plan
         // Initials avatar on the Profil header, like the reference.
         UserDefaults.standard.set("Alex Martin", forKey: "profile.displayName")
         // Favorites row of the search tab (reference shows four).

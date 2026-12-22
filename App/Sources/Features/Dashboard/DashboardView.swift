@@ -141,10 +141,13 @@ private struct DashboardContent: View {
                     .frame(maxWidth: .infinity)
                     // MF: dots 17-18 pt under the raised panel.
                     .padding(.top, 18)
+                DashboardNextStep(entries: recentEntries, left: targets.calories - totals.calories)
                 trendsSection(goal: goal, todayKcal: totals.calories)
                     // Dots 4 pt lower: heading kept in place (cap 26 pt under the dots).
                     .padding(.top, 16)
                 nutritionSection(totals: totals, targets: targets)
+                    .padding(.top, 28)
+                DashboardTools()
                     .padding(.top, 28)
                 measuresSection
                     .padding(.top, 28)
@@ -201,9 +204,13 @@ private struct DashboardContent: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Nutrition du jour")
                 .font(Theme.title)
-            DashboardHero(consumed: totals.calories, target: targets.calories,
+            DashboardHero(consumed: totals.calories, target: targets.calories, carry: overrides.carry(on: today),
                           showRemaining: showRemaining, revealed: revealed)
                 .padding(.top, 16)
+                .contentShape(Rectangle())
+                .onTapGesture { appState.tool = .week }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Ouvre le détail de la semaine")
             DashboardMacroBars(totals: totals, targets: targets, showRemaining: showRemaining)
                 .padding(.horizontal, 4)
                 .padding(.top, -7)

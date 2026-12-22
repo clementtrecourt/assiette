@@ -1,0 +1,206 @@
+import SwiftData
+import SwiftUI
+
+/// Weekly calorie balance (`EngineWeekCarry`): 200 kcal left on Monday are added to Tuesday's
+/// target, 200 too many are taken off, until Sunday.
+@MainActor
+enum WeekBalance {
+    struct Day: Identifiable {
+        var date: Date
+        var base: Double
+        var eaten: Double
+        var result: EngineWeekCarry.Result
+        var isFuture: Bool
+        var id: Date { date }
+    }
+
+    static func monday(of day: Date) -> Date {
+        day.startOfDay.adding(days: -CoachingFormat.mondayIndex(of: day)).startOfDay
+    }
+
+    /// The seven days of the week of `day`. Days after today get no carry: today's journal is open.
+    static func week(of day: Date, eaten: [Date: Double], profile: UserProfile,
+                     targets: WeekdayCalorieTargets, today: Date = .now) -> [Day] {
+        var planned = targets
+        planned.carry = [:]
+        let preferences = ProgramPreferences.current
+        let start = monday(of: day)
+        let today = today.startOfDay
+        let dates = (0..<7).map { start.adding(days: $0).startOfDay }
+        let bases = dates.map { profile.targets(on: $0, preferences: preferences, overrides: planned).calories }
+        let past = zip(dates, bases).filter { $0.0 <= today }
+        let results = EngineWeekCarry.run(past.map { .init(base: $0.1, eaten: eaten[$0.0]) }, floor: preferences.floor.kcal)
+        return dates.indices.map { i in
+            Day(date: dates[i], base: bases[i], eaten: eaten[dates[i]] ?? 0,
+                result: i < results.count ? results[i]
+                    : .init(carry: 0, target: bases[i], status: .empty, balanceAfter: 0),
+                isFuture: dates[i] > today)
+        }
+    }
+
+    static func eaten(_ entries: [JournalEntry]) -> [Date: Double] {
+        entries.reduce(into: [:]) { $0[$1.day.startOfDay, default: 0] += $1.nutrients.calories }
+    }
+}
+
+/// Gives every screen below it the targets of the day: weekday targets, dated targets and balance.
+struct WeekBalanceModifier: ViewModifier {
+    /// Days shown with their balance; the journal is rarely opened further back.
+    private static let historyDays = 35
+
+    @AppStorage(WeekdayCalorieTargets.storageKey) private var weekdayData: Data?
+    @AppStorage(ProgramPreferences.storageKey) private var preferences: Data?
+    @Query private var entries: [JournalEntry]
+    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
+
+    init() {
+        let start = Date.now.startOfDay.adding(days: -Self.historyDays - 7)
+        _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.weekdayCalorieTargets, targets)
+            .task { PlanStore.shared.startCarryIfNeeded() }
+    }
+
+    private var targets: WeekdayCalorieTargets {
+        let plan = PlanStore.shared.plan
+        var targets = WeekdayCalorieTargets(data: weekdayData, dated: plan.datedTargets)
+        guard plan.carryEnabled, let profile = profiles.first,
+              let since = plan.carrySince.flatMap({ EngineDayKey.date($0) }) else { return targets }
+        let eaten = WeekBalance.eaten(entries)
+        let today = Date.now.startOfDay
+        var monday = max(WeekBalance.monday(of: since), WeekBalance.monday(of: today.adding(days: -Self.historyDays)))
+        var carry: [Date: Double] = [:]
+        while monday <= today {
+            for day in WeekBalance.week(of: monday, eaten: eaten, profile: profile, targets: targets) where day.result.carry != 0 {
+                carry[day.date] = day.result.carry
+            }
+            monday = monday.adding(days: 7).startOfDay
+        }
+        targets.carry = carry
+        return targets
+    }
+}
+
+/// "2 000 +200": the planned target, then what the week adds or takes off.
+struct CarryLabel: View {
+    let target: Double
+    let carry: Double
+    var size: CGFloat = 12
+
+    static func isShown(_ carry: Double) -> Bool { abs(carry) >= 0.5 }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(Formatters.number(target - carry, maxFractionDigits: 0))
+                .font(Theme.font(size, .regular, relativeTo: .caption))
+                .foregroundStyle(Theme.textSecondary)
+            Text(CoachingFormat.signed(carry))
+                .font(Theme.font(size - 1, .bold, relativeTo: .caption2))
+                .foregroundStyle(carry > 0 ? Theme.good : Theme.protein)
+                .baselineOffset(size * 0.32)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Objectif prévu \(Formatters.kcal(target - carry)), report de la semaine \(CoachingFormat.signed(carry)) kilocalories")
+    }
+}
+
+/// The week day by day: planned target, balance, eaten, and the switch.
+struct WeekBalanceView: View {
+    @Environment(\.weekdayCalorieTargets) private var targets
+    @Query private var entries: [JournalEntry]
+    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
+    @State private var store = PlanStore.shared
+
+    init() {
+        let start = Date.now.startOfDay.adding(days: -7)
+        _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
+    }
+
+    var body: some View {
+        ToolPage(title: "Ma semaine") {
+            if let profile = profiles.first {
+                let days = WeekBalance.week(of: .now, eaten: WeekBalance.eaten(entries), profile: profile, targets: targets)
+                summary(days)
+                ToolCard {
+                    VStack(spacing: 0) {
+                        ForEach(days) { row($0) }
+                    }
+                }
+            }
+            ToolCard {
+                Toggle(isOn: $store.plan.carryEnabled) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Reporter les calories").font(Theme.headline)
+                        Text("Ce que vous n'avez pas mangé s'ajoute au jour suivant, ce que vous avez mangé en trop se retire. Tout repart de zéro le lundi.")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .tint(Theme.good)
+            }
+            ToolNote("Un jour sans repas noté ne change rien. Un jour noté à moins de 40 % de son objectif est considéré comme inachevé et ne compte pas non plus.")
+        }
+    }
+
+    private func summary(_ days: [WeekBalance.Day]) -> some View {
+        let today = days.last { !$0.isFuture }
+        let carry = store.plan.carryEnabled ? today?.result.carry ?? 0 : 0
+        let total = (today?.base ?? 0) + carry
+        return ToolCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Objectif d'aujourd'hui").font(Theme.callout).foregroundStyle(Theme.textSecondary)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(Formatters.kcal(total)).font(Theme.font(28, .bold, relativeTo: .title)).monospacedDigit()
+                    if CarryLabel.isShown(carry) { CarryLabel(target: total, carry: carry, size: 16) }
+                }
+                Text("Semaine : \(Formatters.number(days.reduce(0) { $0 + $1.eaten }, maxFractionDigits: 0)) sur \(Formatters.kcal(days.reduce(0) { $0 + $1.base }))")
+                    .font(Theme.callout).foregroundStyle(Theme.textSecondary).monospacedDigit()
+            }
+        }
+    }
+
+    private func row(_ day: WeekBalance.Day) -> some View {
+        let isToday = Calendar.current.isDateInToday(day.date)
+        let carry = store.plan.carryEnabled ? day.result.carry : 0
+        return HStack(spacing: 8) {
+            Text(CoachingFormat.capitalized(CoachingFormat.shortWeekdayDay(day.date)))
+                .font(Theme.font(14, isToday ? .bold : .regular, relativeTo: .subheadline))
+                .foregroundStyle(day.isFuture ? Theme.textTertiary : Theme.textPrimary)
+            Spacer(minLength: 4)
+            if CarryLabel.isShown(carry) {
+                CarryLabel(target: day.base + carry, carry: carry, size: 13)
+            }
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(Formatters.number(day.base + carry, maxFractionDigits: 0))
+                    .font(Theme.font(15, .bold, relativeTo: .body))
+                Text(detail(day))
+                    .font(Theme.font(11, .regular, relativeTo: .caption2))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .frame(width: 104, alignment: .trailing)
+        }
+        .monospacedDigit()
+        .padding(.vertical, 9)
+        .overlay(alignment: .bottom) {
+            if CoachingFormat.mondayIndex(of: day.date) < 6 {
+                Rectangle().fill(Theme.separator).frame(height: Theme.hairline)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func detail(_ day: WeekBalance.Day) -> String {
+        if day.isFuture { return "prévu" }
+        if Calendar.current.isDateInToday(day.date) { return "mangé \(Formatters.number(day.eaten, maxFractionDigits: 0))" }
+        switch day.result.status {
+        case .counted: return "mangé \(Formatters.number(day.eaten, maxFractionDigits: 0))"
+        case .empty: return "rien de noté"
+        case .incomplete: return "journal inachevé"
+        }
+    }
+}

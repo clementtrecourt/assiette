@@ -208,6 +208,8 @@ enum NutritionSync {
             }
         }
         var command: Command?
+        /// Weekly training totals, when the server has a workout log.
+        var training: [TrainingWeek]?
     }
 
     enum Outcome: String { case applied, conflict, invalid }
@@ -327,7 +329,9 @@ enum NutritionSync {
                 let archive = try ProfileBackupService.makeBackup(context: context)
                 let sent = try stable.encode(archive)
                 let data = try await put(upload, sent, expecting: 200)
-                guard let command = try replyDecoder.decode(Reply.self, from: data).command else {
+                let reply = try replyDecoder.decode(Reply.self, from: data)
+                if let training = reply.training { TrainingWeek.save(training) }
+                guard let command = reply.command else {
                     defaults.removeObject(forKey: ackKey)
                     defaults.removeObject(forKey: ackStatusKey)
                     break
@@ -359,8 +363,7 @@ enum NutritionSync {
         scheduleRefresh()
         guard let destination else { return }
         do {
-            let container = try ModelContainer(for: Schema(AppSchema.models), configurations: ModelConfiguration())
-            try await send(ModelContext(container), to: destination)
+            try await send(ModelContext(AssietteStore.container), to: destination)
         } catch {
             UserDefaults.standard.set("En attente · \(error.localizedDescription)", forKey: statusKey)
         }

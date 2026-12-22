@@ -4,6 +4,8 @@ import SwiftUI
 struct DashboardHero: View {
     let consumed: Double
     let target: Double
+    /// Part of `target` that comes from the week's balance.
+    var carry = 0.0
     let showRemaining: Bool
     /// Opening animation: the ring fills when this turns true (see `DashboardCalorieRing`).
     var revealed = true
@@ -30,6 +32,12 @@ struct DashboardHero: View {
                 center
             }
             DashboardHeroSide(caption: "Objectif", value: target, color: Theme.textPrimary)
+                // Under the caption, out of the layout: the ring row keeps its reference position.
+                .overlay(alignment: .bottom) {
+                    if CarryLabel.isShown(carry) {
+                        CarryLabel(target: target, carry: carry, size: 13).fixedSize().offset(y: 21)
+                    }
+                }
                 .frame(maxWidth: .infinity)
                 .offset(y: 8.5)
         }
@@ -86,6 +94,7 @@ struct DashboardHero: View {
     private var accessibilityText: String {
         let eaten = "Mangé \(Formatters.kcal(consumed))"
         let goal = "objectif \(Formatters.kcal(target))"
+            + (CarryLabel.isShown(carry) ? ", dont \(CoachingFormat.signed(carry)) de report" : "")
         let rest = isOver ? "\(Formatters.kcal(excess)) en trop" : "\(Formatters.kcal(remaining)) restantes"
         return "\(eaten), \(goal), \(rest)"
     }

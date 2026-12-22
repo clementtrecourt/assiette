@@ -38,6 +38,9 @@ shot 11-mise-a-jour -startTab progress -updateBanner
 shot 11-programme-pret -startTab program -startSheet wizard-summary
 shot 12-objectif-intro -startTab program -startSheet goal-new
 shot 13-objectif-rythme -startTab program -startSheet goal-rate
+for tool in solver week roadmap feast breakfast physique pots naming scale review; do
+  shot "20-outil-$tool" -startTab progress -startTool "$tool"
+done
 xcrun simctl uninstall "$SIM" "$BID"
 xcrun simctl install "$SIM" "$APP"
 xcrun simctl launch "$SIM" "$BID" >/dev/null; sleep 6

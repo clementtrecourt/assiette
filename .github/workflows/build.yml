@@ -31,7 +31,8 @@ jobs:
       - name: Engine tests (Linux)
         run: swift test
 
-  build:
+  # Tests and the device build do not depend on each other: two runners halve the wait.
+  test:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -90,6 +91,49 @@ jobs:
           path: build/screenshots
           retention-days: 30
 
+      - name: Show compiler errors
+        if: failure()
+        run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
+
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Cache dataset
+        id: dataset
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: dataset-${{ env.DATASET_URL }}-${{ hashFiles('tools/build_db.py', 'tools/map_fluent.py', 'tools/data/icons.tsv', 'tools/data/french_names.tsv') }}
+
+      - name: Build food database
+        if: steps.dataset.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p data
+          curl -fsSL "$DATASET_URL" -o data/dataset.zip
+          curl -fsSL "$DATASET_URL.sha256" -o data/dataset.zip.sha256
+          expected=$(awk '{print $1}' data/dataset.zip.sha256)
+          actual=$(shasum -a 256 data/dataset.zip | awk '{print $1}')
+          test "$expected" = "$actual"
+          unzip -o -q data/dataset.zip -d data/raw
+          python3 -I tools/build_db.py data/raw/opennutrition_foods.tsv data/foods.sqlite
+          rm -rf data/raw data/dataset.zip
+
+      - name: Bundle database
+        run: cp data/foods.sqlite App/Resources/foods.sqlite
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
       - name: Build unsigned IPA
         run: |
           set -o pipefail
@@ -101,6 +145,14 @@ jobs:
             2>&1 | tee build/device.log | xcbeautify --renderer github-actions
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Assiette.app build/ipa/Payload/
+          # Second IPA with the lock screen widget: needs a certificate that allows an extension
+          # and an app group. The main one stays installable everywhere.
+          mkdir -p build/ipa-widget
+          cp -R build/ipa/Payload build/ipa-widget/
+          codesign --force --sign - --entitlements App/Widget.entitlements build/ipa-widget/Payload/Assiette.app/PlugIns/AssietteWidget.appex
+          codesign --force --sign - --entitlements App/AssietteWithWidget.entitlements build/ipa-widget/Payload/Assiette.app
+          (cd build/ipa-widget && zip -qry ../Assiette-widget.ipa Payload)
+          rm -rf build/ipa/Payload/Assiette.app/PlugIns
           # Unsigned builds carry no entitlements: an ad-hoc signature embeds HealthKit's so the
           # re-signing tool (Feather, Sideloadly…) keeps it in the provisioning it requests.
           codesign --force --sign - --entitlements App/Assiette.entitlements build/ipa/Payload/Assiette.app
@@ -111,11 +163,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Assiette-ipa
-          path: build/Assiette.ipa
+          path: |
+            build/Assiette.ipa
+            build/Assiette-widget.ipa
           retention-days: 30
 
+      - name: Show compiler errors
+        if: failure()
+        run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
+
+  release:
+    if: github.event_name == 'push'
+    needs: [engine, test, ipa]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Assiette-ipa
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: screenshots
+          path: build/screenshots
+
       - name: Publish release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -125,11 +198,7 @@ jobs:
           NOTES="$(git log -1 --format=%s "$GITHUB_SHA") (build ${GITHUB_SHA::7})"
           python3 -I tools/make_source.py build/Assiette.ipa "$APP_VERSION" "$APP_BUILD" "$NOTES" \
             "$GITHUB_REPOSITORY" build/source.json
-          gh release create "$TAG" build/Assiette.ipa build/screenshots.zip build/source.json --target "$GITHUB_SHA" \
+          gh release create "$TAG" build/Assiette.ipa build/Assiette-widget.ipa build/screenshots.zip build/source.json --target "$GITHUB_SHA" \
             --title "Assiette $APP_VERSION" \
             --notes "$NOTES — IPA non signé. Source Feather : https://github.com/$GITHUB_REPOSITORY/releases/download/latest/source.json" \
             $([[ "$TAG" == latest ]] && echo --prerelease)
-
-      - name: Show compiler errors
-        if: failure()
-        run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true

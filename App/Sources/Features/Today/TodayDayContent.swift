@@ -70,7 +70,9 @@ private extension View {
 private struct TodayPinnedHeader: View {
     let totals: NutrientValues
     let targets: TodayTargets
+    let carry: Double
     let onShiftDay: (Int) -> Void
+    let onShowWeek: () -> Void
 
     @AppStorage("today.headerShowsConsumed") private var showsConsumed = false
 
@@ -79,6 +81,17 @@ private struct TodayPinnedHeader: View {
         VStack(spacing: 10) {
             TodayMacroHeader(totals: totals, targets: targets, showsConsumed: showsConsumed)
             modeLine
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    if CarryLabel.isShown(carry) {
+                        Button(action: onShowWeek) {
+                            CarryLabel(target: targets.calories, carry: carry)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -269,7 +282,8 @@ struct TodayDayContent: View {
             }
             // MF (aligned pair): round buttons centred 24 pt under the status bar.
             .padding(.top, 4)
-            TodayPinnedHeader(totals: totals, targets: targets, onShiftDay: shiftDay)
+            TodayPinnedHeader(totals: totals, targets: targets, carry: overrides.carry(on: day), onShiftDay: shiftDay,
+                              onShowWeek: { appState.tool = .week })
             TodayHairline()
         }
         .background(Theme.raised.ignoresSafeArea(edges: .top))

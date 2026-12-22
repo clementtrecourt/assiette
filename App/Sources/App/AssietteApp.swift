@@ -5,11 +5,8 @@ import UIKit
 @main
 struct AssietteApp: App {
     @State private var appState = AppState()
-    @AppStorage(WeekdayCalorieTargets.storageKey) private var weekdayTargetData: Data?
 
-    /// Unit tests run inside the app: keep their launches on a throwaway in-memory store.
-    private static let isRunningTests =
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    private static var isRunningTests: Bool { AssietteStore.isRunningTests }
 
     init() {
         Theme.registerFonts()
@@ -122,15 +119,32 @@ struct AssietteApp: App {
             RootView()
                 .modifier(NutritionSyncModifier())
                 .modifier(HealthSyncModifier())
+                .modifier(WidgetFeedModifier())
+                .modifier(WeekBalanceModifier())
                 .environment(appState)
-                .environment(\.weekdayCalorieTargets, WeekdayCalorieTargets(data: weekdayTargetData))
                 .environment(\.locale, Formatters.locale)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
-        .modelContainer(for: AppSchema.models, inMemory: Self.isRunningTests)
+        .modelContainer(AssietteStore.container)
         .backgroundTask(.appRefresh(NutritionSync.refreshTaskID)) { await NutritionSync.backgroundRefresh() }
     }
+}
+
+/// The one store of the app, shared with the shortcuts (Siri, action button) so that what they log
+/// shows up at once in the open screens.
+enum AssietteStore {
+    /// Unit tests run inside the app: keep their launches on a throwaway in-memory store.
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    static let container: ModelContainer = {
+        do {
+            return try ModelContainer(for: Schema(AppSchema.models),
+                                      configurations: ModelConfiguration(isStoredInMemoryOnly: isRunningTests))
+        } catch {
+            fatalError("Assiette store unavailable: \(error)")
+        }
+    }()
 }
 
 /// Tabs: Accueil · Journal · + · Programme · Profil. The central "+" tab never stays selected:
@@ -210,6 +224,12 @@ struct RootView: View {
                 CoachingCheckInView(profile: profile)
             }
         }
+        .slideCover(item: $appState.tool) { $0.page }
+        .onOpenURL { url in
+            guard let tool = AppTool(url: url) else { return }
+            appState.showingShortcuts = false
+            appState.tool = tool
+        }
         .task {
             guard !didSetUpDemo else { return }
             didSetUpDemo = true
@@ -218,6 +238,7 @@ struct RootView: View {
                 appState.selectedTab = tab
             }
             promptCheckInIfDue()
+            if let tool = DemoSupport.startTool { appState.tool = tool }
             if DemoSupport.isDemo {
                 if DemoSupport.arguments.contains("-updateBanner") { updates.showDemo() }
             } else {

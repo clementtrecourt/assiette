@@ -9,6 +9,7 @@ import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import archive
+import training
 
 PATH = "/api/nutrition/snapshot"  # Existing weekly summary; the only GET route.
 ARCHIVE = "/api/nutrition/archive"
@@ -117,7 +118,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(503)
             return
         if full:
-            self.send_json(json.dumps({'command': command}).encode())
+            reply = {'command': command}
+            weeks = training.weeks(os.getenv('OPENGYM_STATE'))
+            if weeks is not None:
+                reply['training'] = weeks
+            self.send_json(json.dumps(reply).encode())
         else:
             self.send_response(204 if accepted else 409)
             self.end_headers()

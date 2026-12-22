@@ -28,6 +28,8 @@ struct ProfileBackup: Codable {
     var recoveryDays: [RecoveryDay]?
     var programPreferences: ProgramPreferences?
     var weekdayCalorieTargets: [Int: Int]?
+    /// Planning tools (`AssiettePlan`), absent from older backups.
+    var plan: AssiettePlan?
     /// Display preferences (`@AppStorage` toggles), only the ones the user has set.
     var settings: [String: Bool]?
 
@@ -227,7 +229,7 @@ struct ProfileBackup: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case version, app, exportedAt, entries, weights, water, customFoods, favorites, profile
-        case exceptions, checkIns, healthDays, recoveryDays, programPreferences, weekdayCalorieTargets, settings
+        case exceptions, checkIns, healthDays, recoveryDays, programPreferences, weekdayCalorieTargets, settings, plan
         case iconOverrides
     }
 
@@ -248,6 +250,7 @@ struct ProfileBackup: Codable {
         programPreferences = try? c.decodeIfPresent(ProgramPreferences.self, forKey: .programPreferences)
         weekdayCalorieTargets = try? c.decodeIfPresent([Int: Int].self, forKey: .weekdayCalorieTargets)
         settings = try? c.decodeIfPresent([String: Bool].self, forKey: .settings)
+        plan = try? c.decodeIfPresent(AssiettePlan.self, forKey: .plan)
         // Coaching data is optional and must never make an otherwise valid backup unreadable.
         exceptions = (try? c.decodeIfPresent([Exception].self, forKey: .exceptions)) ?? []
         checkIns = (try? c.decodeIfPresent([CheckIn].self, forKey: .checkIns)) ?? []
@@ -346,6 +349,7 @@ enum ProfileBackupService {
         backup.recoveryDays = recovery.isEmpty ? nil : recovery
         backup.programPreferences = ProgramPreferences.current
         backup.weekdayCalorieTargets = WeekdayCalorieTargets.current.values
+        backup.plan = PlanStore.shared.plan
         backup.settings = ProfileBackup.settingKeys.reduce(into: [String: Bool]()) { result, key in
             if let value = UserDefaults.standard.object(forKey: key) as? Bool { result[key] = value }
         }
@@ -690,6 +694,8 @@ enum ProfileBackupService {
             } else if mode == .replace {
                 UserDefaults.standard.removeObject(forKey: WeekdayCalorieTargets.storageKey)
             }
+            // An archive from before the planning tools says nothing about them: keep the phone's.
+            if let plan = backup.plan { PlanStore.shared.plan = plan }
             if let name = backup.profile?.displayName { UserDefaults.standard.set(name, forKey: "profile.displayName") }
             for key in ProfileBackup.settingKeys {
                 if let value = backup.settings?[key] {
@@ -755,6 +761,9 @@ enum ProfileBackupService {
         UserDefaults.standard.removeObject(forKey: WeekdayCalorieTargets.storageKey)
         UserDefaults.standard.removeObject(forKey: ProgramPreferences.storageKey)
         FoodIconOverrides.shared.removeAll()
+        PlanStore.shared.reset()
+        PhysiquePhotos.erase()
+        TrainingWeek.erase()
         HealthImport.disconnect()
 
         let store = UserDefaults.standard

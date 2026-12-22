@@ -17,6 +17,9 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+      - path: App/Shared
+    dependencies:
+      - target: AssietteWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.assiette.ios
@@ -27,7 +30,7 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Envoie le bilan nutrition au serveur que vous avez configuré sur le réseau local."
         INFOPLIST_KEY_NSHealthShareUsageDescription: "Assiette lit vos pesées et vos apports nutritionnels enregistrés dans Santé (par exemple par MacroFactor) pour calculer votre tendance de poids et votre dépense, ainsi que votre sommeil, votre VFC, votre fréquence cardiaque au repos et votre activité pour le bilan de récupération envoyé à votre serveur."
         CODE_SIGN_ENTITLEMENTS: App/Assiette.entitlements
-        INFOPLIST_KEY_NSCameraUsageDescription: "La caméra sert à scanner le code-barres des produits, à lire les étiquettes nutritionnelles et à photographier un repas pour en estimer les calories."
+        INFOPLIST_KEY_NSCameraUsageDescription: "La caméra sert à scanner le code-barres des produits, à lire les étiquettes nutritionnelles et à photographier un repas pour en estimer les calories ou votre silhouette pour le point physique."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -37,6 +40,23 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_PREVIEWS: YES
+  # Shipped only in Assiette-widget.ipa: an extension and an app group ask more of the re-signing
+  # tool, so the main IPA leaves them out (see build.yml).
+  AssietteWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/Widget
+      - path: App/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.assiette.ios.widget
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: App/Widget-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Assiette
+        INFOPLIST_KEY_CFBundleDevelopmentRegion: fr
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
   AssietteTests:
     type: bundle.unit-test
     platform: iOS

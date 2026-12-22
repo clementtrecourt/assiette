@@ -51,6 +51,8 @@ final class AppState {
     var showingShortcuts = false
     /// Weekly check-in sheet.
     var showingCheckIn = false
+    /// Planning tool shown full page (nil = none).
+    var tool: AppTool?
     /// A dashboard detail screen is pushed: the floating search bar of the Accueil tab hides,
     /// as on the reference app.
     var dashboardDetailShown = false

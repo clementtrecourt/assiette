@@ -384,5 +384,23 @@ class Integration(unittest.TestCase):
         self.assertEqual(len(out['recovery']['strainedDays']), 7)
 
 
+class Training(unittest.TestCase):
+    def test_weekly_totals_and_unreadable_logs(self):
+        import training
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'state-a.json'
+            path.write_text(json.dumps({'workouts': [
+                {'d': '2030-01-07', 'vol': 1000}, {'d': '2030-01-13', 'vol': 500.5}, {'d': '2030-01-14', 'vol': None},
+                {'d': '2029-01-01', 'vol': 9}, {'d': '2030-02-01', 'vol': 9}]}))
+            pattern = str(Path(folder) / 'state-*.json')
+            self.assertEqual(training.weeks(pattern, dt.date(2030, 1, 15)), [
+                {'monday': '2030-01-07', 'sessions': 2, 'volume': 1500.5},
+                {'monday': '2030-01-14', 'sessions': 1, 'volume': 0.0}])
+            path.write_text('{broken')
+            self.assertIsNone(training.weeks(pattern))
+        self.assertIsNone(training.weeks(None))
+        self.assertIsNone(training.weeks('/nonexistent/*.json'))
+
+
 if __name__ == '__main__':
     unittest.main()
