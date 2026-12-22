@@ -159,6 +159,7 @@ struct ProfileAboutView: View {
 
             Section {
                 if database.isAvailable {
+                    aboutValueRow("Widget", WidgetStatus.text)
                     aboutValueRow("Jeu de données", database.datasetVersion)
                     aboutValueRow("Aliments", Formatters.number(Double(database.count), maxFractionDigits: 0))
                 } else {

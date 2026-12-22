@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// Logging straight from Accueil: the morning weigh-in, the usual breakfast, then the foods likely
-/// to be eaten now with their last quantities. One tap logs; "Annuler" takes it back.
+/// to be eaten now. One tap logs, a slide sets another quantity; "Annuler" takes it back.
 struct DashboardLogger: View {
     private struct Row: Identifiable {
         var item: FoodItem
@@ -23,27 +23,22 @@ struct DashboardLogger: View {
     @State private var rows: [Row] = []
     /// Foods logged from here since the app came to the front (food id → entry).
     @State private var logged: [String: UUID] = [:]
+    /// Hour the foods on screen were chosen for.
+    @State private var rankedHour = 0
 
-    private static let firstRows = 6
-    private static let maxRows = 9
+    /// Two rows of four fit above the search bar; the third shows after a short scroll.
+    private static let tiles = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             WeighInCard(weights: weights)
             if UsualBreakfast.isPending(entries, now: DemoSupport.now) { breakfast }
             if !rows.isEmpty {
-                DashboardSectionHeader(title: "À noter")
-                    .padding(.top, 6)
-                VStack(spacing: 0) {
-                    ForEach(rows) { row in
-                        rowView(row)
-                            .id("food:\(row.id)")
-                        if row.id != rows.last?.id {
-                            Rectangle().fill(Theme.separator).frame(height: Theme.hairline).padding(.leading, 52)
-                        }
-                    }
-                }
-                .themedCard()
+                Text("Vos habitudes vers \(rankedHour) h")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.bottom, -4)
+                grid
             }
             if Calendar.current.component(.hour, from: DemoSupport.now) >= 16, left >= 250 { solver }
         }
@@ -52,6 +47,16 @@ struct DashboardLogger: View {
             guard phase == .active, appState.keypad == nil else { return }
             logged = [:]
             refresh()
+        }
+        .task {
+            // The foods follow the clock while the app stays open, but never move under a finger.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, appState.keypad == nil, appState.sliding == nil, appState.undo == nil,
+                      Calendar.current.component(.hour, from: DemoSupport.now) != rankedHour else { continue }
+                logged = [:]
+                withAnimation(.quick) { refresh() }
+            }
         }
         .task {
             // CI screenshots: -keypad food types a short quantity on the first row.
@@ -69,101 +74,78 @@ struct DashboardLogger: View {
 
     // MARK: Foods
 
-    private static func logs(_ entries: [JournalEntry]) -> [EngineSuggestions.Log] {
-        entries.filter { $0.sourceRaw != FoodSource.quickAdd.rawValue }
-            .sorted { $0.createdAt < $1.createdAt }
-            .map { .init(key: $0.item.id, time: $0.createdAt, grams: $0.grams) }
-    }
-
-    /// Rows for `keys`, with each food as it was last logged.
-    private func makeRows(_ keys: [String], logs: [EngineSuggestions.Log]) -> [Row] {
-        let latest = Dictionary(entries.map { ($0.item.id, $0) }) { $0.createdAt > $1.createdAt ? $0 : $1 }
-        return keys.compactMap { key in
-            latest[key].map { Row(item: $0.item, quantities: EngineSuggestions.quantities(logs, of: key)) }
-        }
-    }
-
     private func refresh() {
-        let logs = Self.logs(entries)
-        rows = makeRows(Array(EngineSuggestions.rank(logs, now: DemoSupport.now).prefix(Self.firstRows)), logs: logs)
-    }
-
-    /// Adds the foods that usually follow under the others: rows already on screen never move, a
-    /// second tap must land where the eye is.
-    private func appendFollowing(_ item: FoodItem, grams: Double) {
-        guard rows.count < Self.maxRows else { return }
-        let logs = Self.logs(entries) + [.init(key: item.id, time: .now, grams: grams)]
-        let shown = Set(rows.map(\.id))
-        let next = EngineSuggestions.rank(logs, now: .now).filter { !shown.contains($0) }.prefix(1)
-        withAnimation(.quick) { rows += makeRows(Array(next), logs: logs) }
+        let foods = FoodHistory(entries)
+        rankedHour = Calendar.current.component(.hour, from: DemoSupport.now)
+        rows = EngineSuggestions.rank(foods.logs, now: DemoSupport.now).prefix(Self.tiles).compactMap { key in
+            foods.item(key).map { Row(item: $0, quantities: foods.quantities(key)) }
+        }
     }
 
     private func currentEntry(_ row: Row) -> JournalEntry? {
         logged[row.id].flatMap { id in entries.first { $0.id == id } }
     }
 
-    private func rowView(_ row: Row) -> some View {
-        let grams = currentEntry(row)?.grams
-        let known = row.quantities.contains { quantity in grams.map { abs($0 - quantity) < 0.5 } ?? true }
-        // A quantity typed by hand takes the first place.
-        let quantities = known ? row.quantities : [grams ?? 0] + row.quantities.prefix(2)
-        return HStack(spacing: 6) {
-            Button { type(row) } label: {
-                HStack(spacing: 10) {
-                    FoodIconView(item: row.item, size: 30)
-                    Text(row.item.name)
-                        .font(Theme.font(15, .regular, relativeTo: .subheadline))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Saisir une autre quantité")
-            ForEach(quantities, id: \.self) { quantity in
-                let isOn = grams.map { abs($0 - quantity) < 0.5 } ?? false
-                Button { tap(row, quantity: quantity, isOn: isOn) } label: {
-                    Text(Formatters.number(quantity, maxFractionDigits: 0))
-                        .font(Theme.font(15, .semibold, relativeTo: .subheadline))
-                        .monospacedDigit()
-                        .foregroundStyle(isOn ? Theme.onAccent : Theme.textPrimary)
-                        .frame(minWidth: 48)
-                        .frame(height: 38)
-                        .background(isOn ? Theme.good : Theme.raised2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        // 44 pt target.
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(isOn ? "Retirer" : "Noter") \(row.item.name), \(Formatters.number(quantity, maxFractionDigits: 0)) \(row.item.unitSymbol)")
+    /// Tap: the last quantity. Press and slide up or down: another one. Press and hold: keypad.
+    private var grid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            ForEach(rows) { row in
+                tile(row).id("food:\(row.id)")
             }
         }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 3)
-        .background(appState.keypad?.id == "food:\(row.id)" ? Theme.raised2.opacity(0.5) : .clear)
     }
 
-    private func tap(_ row: Row, quantity: Double, isOn: Bool) {
-        appState.closeKeypad()
-        if isOn, let id = logged[row.id] {
+    private func tile(_ row: Row) -> some View {
+        let grams = currentEntry(row)?.grams
+        let usual = row.quantities.first ?? row.item.defaultGrams
+        let isTyping = appState.keypad?.id == "food:\(row.id)"
+        return VStack(spacing: 2) {
+            FoodIconView(item: row.item, size: 32)
+            Text(row.item.name)
+                .font(Theme.font(12, .regular, relativeTo: .caption))
+                .lineLimit(1)
+            Text("\(Formatters.number(grams ?? usual, maxFractionDigits: 0)) \(row.item.unitSymbol)")
+                .font(Theme.font(15, .bold, relativeTo: .body))
+                .monospacedDigit()
+                .foregroundStyle(grams == nil ? Theme.textPrimary : Theme.good)
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(.horizontal, 5)
+        .frame(maxWidth: .infinity)
+        .frame(height: 88)
+        .background(grams == nil ? Theme.raised : Theme.hex(0x22302A), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isTyping ? Theme.textPrimary : (grams == nil ? .clear : Theme.good), lineWidth: 1.5)
+        }
+        .slideQuantity(axis: .vertical, food: row.item, current: grams, usual: usual, magnets: row.quantities, left: left,
+                       onTap: { tap(row, usual: usual) }, onCommit: { set(row, grams: $0) }, onHold: { type(row) })
+        .accessibilityLabel("\(row.item.name), \(Formatters.number(grams ?? usual, maxFractionDigits: 0)) \(row.item.unitSymbol)\(grams == nil ? "" : ", noté")")
+        .accessibilityHint(grams == nil ? "Noter" : "Retirer")
+    }
+
+    private func tap(_ row: Row, usual: Double) {
+        if let id = logged[row.id], currentEntry(row) != nil {
+            appState.closeKeypad()
             QuickLog.delete([id], in: modelContext)
             logged[row.id] = nil
             appState.undo = nil
-        } else if let id = logged[row.id], currentEntry(row) != nil {
-            QuickLog.setGrams(quantity, of: id, in: modelContext)
-            notice(row, grams: quantity, id: id)
         } else {
-            log(row, grams: quantity)
+            set(row, grams: usual)
         }
     }
 
-    private func log(_ row: Row, grams: Double) {
-        let id = QuickLog.add(row.item, grams: grams, at: .now, in: modelContext)
-        logged[row.id] = id
+    private func set(_ row: Row, grams: Double) {
+        appState.closeKeypad()
+        let id: UUID
+        if let known = logged[row.id], currentEntry(row) != nil {
+            id = known
+            QuickLog.setGrams(grams, of: id, in: modelContext)
+        } else {
+            id = QuickLog.add(row.item, grams: grams, at: .now, in: modelContext)
+            logged[row.id] = id
+        }
         notice(row, grams: grams, id: id)
-        appendFollowing(row.item, grams: grams)
     }
 
     private func notice(_ row: Row, grams: Double, id: UUID) {

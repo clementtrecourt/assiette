@@ -73,4 +73,40 @@ final class EngineTypingTests: XCTestCase {
         XCTAssertEqual(EngineSuggestions.quantities(logs, of: "rice"), [300, 200])
         XCTAssertTrue(EngineSuggestions.rank([], now: at(7, 7), calendar: calendar).isEmpty)
     }
+
+    func testSlideStepsMagnetsAndFineTuning() {
+        func slide(_ along: Double, _ across: Double = 0, base: Double = 94, magnets: [Double] = []) -> Double {
+            EngineTyping.slide(from: base, usual: 94, along: along, across: across, magnets: magnets)
+        }
+        XCTAssertEqual(slide(4), 94, "a still finger changes nothing")
+        XCTAssertEqual(slide(16), 100)
+        XCTAssertEqual(slide(-16), 80)
+        XCTAssertEqual(slide(0, 45), 96, "sideways: single grams")
+        XCTAssertEqual(slide(16, magnets: [94, 105]), 105)
+        XCTAssertEqual(slide(16, 45, magnets: [94, 105]), 102, "no magnet while fine tuning")
+        XCTAssertEqual(slide(-2000), 5)
+        XCTAssertEqual(EngineTyping.slide(from: 10, usual: 10, along: 16, across: 0), 11)
+        // Every step stays reachable at the start, and a long slide covers a full plate.
+        let near = Set((0...60).map { slide(Double($0)) })
+        for grams in stride(from: 100.0, through: 140, by: 10) { XCTAssertTrue(near.contains(grams), "\(grams)") }
+        XCTAssertGreaterThanOrEqual(slide(250), 700)
+    }
+
+    func testGhostsKeepToTheirHours() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+        func at(_ day: Int, _ hour: Int) -> Date { calendar.date(from: DateComponents(year: 2030, month: 1, day: day, hour: hour))! }
+        var logs: [EngineSuggestions.Log] = []
+        for day in 1...8 {
+            logs.append(.init(key: "oats", time: at(day, 7), grams: 80))
+            logs.append(.init(key: "rice", time: at(day, 19), grams: 300))
+            if day == 3 { logs.append(.init(key: "cake", time: at(day, 20), grams: 90)) }
+        }
+        XCTAssertEqual(EngineSuggestions.ghosts(logs, now: at(9, 7), calendar: calendar), [.init(key: "oats", hour: 7), .init(key: "rice", hour: 19)])
+        XCTAssertEqual(EngineSuggestions.ghosts(logs, now: at(9, 19), calendar: calendar),
+                       [.init(key: "rice", hour: 19), .init(key: "cake", hour: 19)])
+        XCTAssertEqual(EngineSuggestions.ghosts(logs, now: at(9, 13), calendar: calendar), [.init(key: "rice", hour: 19)])
+        XCTAssertTrue(EngineSuggestions.ghosts(logs, now: at(9, 23), calendar: calendar).isEmpty)
+        XCTAssertTrue(EngineSuggestions.ghosts([], now: at(9, 7), calendar: calendar).isEmpty)
+    }
 }

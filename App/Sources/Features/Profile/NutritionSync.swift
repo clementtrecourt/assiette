@@ -363,7 +363,9 @@ enum NutritionSync {
         scheduleRefresh()
         guard let destination else { return }
         do {
-            try await send(ModelContext(AssietteStore.container), to: destination)
+            let context = ModelContext(AssietteStore.container)
+            WidgetInbox.collect(into: context)
+            try await send(context, to: destination)
         } catch {
             UserDefaults.standard.set("En attente · \(error.localizedDescription)", forKey: statusKey)
         }

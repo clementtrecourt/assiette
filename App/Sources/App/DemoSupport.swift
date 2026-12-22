@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
 /// Demo mode used by CI to take simulator screenshots of every screen.
 /// Launch arguments:
@@ -54,6 +55,9 @@ enum DemoSupport {
         guard isMorning else { return .now }
         return Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: .now) ?? .now
     }
+
+    /// `-showWidget`: draws the foods widget over the app, since CI cannot place one on a home screen.
+    static var showsWidget: Bool { arguments.contains("-showWidget") }
 
     /// Keypad opened at launch (`-keypad food|entry|day`).
     static var keypad: String? { value(after: "-keypad") }
@@ -174,5 +178,36 @@ enum DemoSupport {
             if let item = items[index] { context.insert(FavoriteFood(item: item)) }
         }
         try? context.save()
+    }
+}
+
+/// The widget at its real size (iPhone Pro, medium and large) with one food already logged.
+struct DemoWidgetPreview: View {
+    @State private var feed: WidgetFeed?
+
+    var body: some View {
+        VStack(spacing: 24) {
+            card(rows: 2, height: 170)
+            card(rows: 5, height: 382)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.2, green: 0.28, blue: 0.38).ignoresSafeArea())
+        .task {
+            // The feed is written about a second after the journal is seeded.
+            while feed == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                feed = WidgetFeed.read()
+            }
+            guard let feed, let food = feed.foods(at: .now, limit: 1).first else { return }
+            if WidgetTap.all().isEmpty { try? WidgetTap.cycle(food) }
+            self.feed = feed
+        }
+    }
+
+    private func card(rows: Int, height: CGFloat) -> some View {
+        FoodsWidgetView(feed: feed, taps: feed == nil ? [] : WidgetTap.all(), date: .now, rows: rows)
+            .padding(16)
+            .frame(width: 364, height: height)
+            .background(Color(red: 0.08, green: 0.08, blue: 0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

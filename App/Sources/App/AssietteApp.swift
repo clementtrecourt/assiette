@@ -9,6 +9,7 @@ struct AssietteApp: App {
     private static var isRunningTests: Bool { AssietteStore.isRunningTests }
 
     init() {
+        if DemoSupport.showsWidget { WidgetFeed.container = FileManager.default.temporaryDirectory.appending(path: "widget-demo") }
         Theme.registerFonts()
         Self.configureTabBarAppearance()
         Self.configureNavigationBarAppearance()
@@ -205,6 +206,7 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.25), value: updates.available)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { leftAt = .now }
+            if phase == .active { collectWidgetLogs() }
             // Back after a while: the add sheet left open belongs to another meal.
             if phase == .active, let leftAt, Date.now.timeIntervalSince(leftAt) > Self.staleAfter {
                 appState.addFlow = nil
@@ -234,6 +236,8 @@ struct RootView: View {
                 CoachingCheckInView(profile: profile)
             }
         }
+        .overlay(alignment: .top) { SlideReadoutView(readout: appState.sliding) }
+        .overlay { if DemoSupport.showsWidget { DemoWidgetPreview() } }
         .slideCover(item: $appState.tool) { $0.page }
         .onOpenURL { url in
             guard let tool = AppTool(url: url) else { return }
@@ -244,6 +248,7 @@ struct RootView: View {
             guard !didSetUpDemo else { return }
             didSetUpDemo = true
             await DemoSupport.seedIfNeeded(modelContext)
+            collectWidgetLogs()
             if let tab = DemoSupport.startTab {
                 appState.selectedTab = tab
             }
@@ -265,6 +270,16 @@ struct RootView: View {
     private func openFeather() {
         openURL(UpdateChecker.featherURL) { accepted in
             if !accepted { openURL(UpdateChecker.releasePage) }
+        }
+    }
+
+    /// Journal entries made from the widget since the app was last open.
+    private func collectWidgetLogs() {
+        let context = modelContext
+        let ids = WidgetInbox.collect(into: context)
+        guard !ids.isEmpty else { return }
+        appState.undo = UndoNotice(text: ids.count == 1 ? "1 aliment noté depuis le widget" : "\(ids.count) aliments notés depuis le widget") {
+            QuickLog.delete(ids, in: context)
         }
     }
 

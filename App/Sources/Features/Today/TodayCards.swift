@@ -424,13 +424,16 @@ struct TodayEntryControls: View {
     let entry: JournalEntry
     let isEditing: Bool
     let onQuantity: () -> Void
+    let onSlide: (Double) -> Void
+    /// Calories left today, for the readout.
+    let left: Double
     /// Finger position in global coordinates, then nil when released.
     let onDrag: (CGFloat?) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             if entry.source != .quickAdd {
-                Button(action: onQuantity) {
+                Group {
                     Text("\(Formatters.number(entry.grams, maxFractionDigits: 0)) \(entry.isLiquid ? "ml" : "g")")
                         .font(Theme.font(14, .semibold, relativeTo: .subheadline))
                         .monospacedDigit()
@@ -444,7 +447,8 @@ struct TodayEntryControls: View {
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .slideQuantity(axis: .horizontal, food: entry.item, current: entry.grams, usual: entry.grams, magnets: [], left: left,
+                               onTap: onQuantity, onCommit: onSlide, onHold: onQuantity)
                 .accessibilityLabel("Changer la quantité de \(entry.name), \(Formatters.number(entry.grams, maxFractionDigits: 0)) grammes")
             }
             Image(systemName: "line.3.horizontal")
@@ -462,6 +466,50 @@ struct TodayEntryControls: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: TodayEntryCard.controlsWidth, alignment: .trailing)
+    }
+}
+
+/// Food expected later today (or now), not eaten yet.
+struct TodayGhost: Identifiable, Equatable {
+    var item: FoodItem
+    var grams: Double
+    var quantities: [Double]
+    var hour: Int
+    var id: String { "\(hour)-\(item.id)" }
+
+    static func make(from entries: [JournalEntry], now: Date) -> [TodayGhost] {
+        let foods = FoodHistory(entries)
+        return EngineSuggestions.ghosts(foods.logs, now: now).compactMap { ghost in
+            guard let item = foods.item(ghost.key), let grams = foods.quantities(ghost.key).first else { return nil }
+            return TodayGhost(item: item, grams: grams, quantities: foods.quantities(ghost.key), hour: ghost.hour)
+        }
+    }
+}
+
+/// Dashed card of a suggestion: a tap confirms it.
+struct TodayGhostCard: View {
+    let ghost: TodayGhost
+
+    var body: some View {
+        HStack(spacing: 11) {
+            FoodIconView(item: ghost.item, size: 32).opacity(0.55)
+            Text(ghost.item.name)
+                .font(Theme.font(15, .regular, relativeTo: .callout))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(Formatters.number(ghost.grams, maxFractionDigits: 0)) \(ghost.item.unitSymbol)")
+                .font(Theme.font(14, .semibold, relativeTo: .subheadline))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .overlay {
+            RoundedRectangle(cornerRadius: TodayTimelineMetrics.cardRadius, style: .continuous)
+                .strokeBorder(Theme.textQuaternary, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+        }
+        .contentShape(Rectangle())
     }
 }
 

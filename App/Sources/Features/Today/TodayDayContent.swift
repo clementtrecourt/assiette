@@ -160,6 +160,9 @@ struct TodayDayContent: View {
     /// Food being dragged by its handle, the finger and the hour under it.
     @State private var drag: (id: UUID, y: CGFloat, hour: Int)?
     @State private var hourFrames = TodayHourFrames()
+    /// Foods pencilled in for the rest of the day, until logged or hidden.
+    @State private var ghosts: [TodayGhost] = []
+    @AppStorage("today.hideSuggestions") private var hideSuggestions = false
     @AppStorage("today.hideEmptyHours") private var hideEmptyHours = false
     /// Current clock hour, refreshed at every hour change (current-hour pill).
     @State private var nowHour = Calendar.current.component(.hour, from: .now)
@@ -267,6 +270,9 @@ struct TodayDayContent: View {
         .task {
             await trackCurrentHour()
         }
+        .task(id: "\(day.timeIntervalSince1970)|\(nowHour)|\(hideSuggestions)|\(scenePhase == .active)") {
+            refreshGhosts()
+        }
         .task {
             await presentDemoSheetIfNeeded()
         }
@@ -312,7 +318,7 @@ struct TodayDayContent: View {
                 .todayListRow()
             }
             let hours = (first..<24).filter { hour in
-                !hideEmptyHours || hour == current || !buckets.entries(at: hour).isEmpty
+                !hideEmptyHours || hour == current || !buckets.entries(at: hour).isEmpty || !ghosts(at: hour).isEmpty
             }
             ForEach(hours, id: \.self) { hour in
                 let hourEntries = buckets.entries(at: hour)
@@ -330,11 +336,14 @@ struct TodayDayContent: View {
                             .onDisappear { hourFrames.set(nil, for: hour) }
                     }
                 }
-                .background(TodayTimelineLine(top: hour != hours.first, bottom: hour != hours.last || !hourEntries.isEmpty))
+                .background(TodayTimelineLine(top: hour != hours.first, bottom: hour != hours.last || !hourEntries.isEmpty || !ghosts(at: hour).isEmpty))
                 .todayListRow()
                 .id(Self.hourID(hour))
                 ForEach(hourEntries, id: \.persistentModelID) { entry in
                     entryRow(entry)
+                }
+                ForEach(ghosts(at: hour)) { ghost in
+                    ghostRow(ghost)
                 }
             }
             nutrientsRow
@@ -387,6 +396,60 @@ struct TodayDayContent: View {
         }
     }
 
+    // MARK: - Suggestions
+
+    private func refreshGhosts() {
+        guard isToday, !hideSuggestions else { ghosts = []; return }
+        let start = day.adding(days: -30)
+        let past = (try? modelContext.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start }))) ?? []
+        ghosts = TodayGhost.make(from: past, now: .now)
+    }
+
+    /// A ghost leaves once its food is in the journal around its hour.
+    private func ghosts(at hour: Int) -> [TodayGhost] {
+        guard isToday else { return [] }
+        return ghosts.filter { ghost in
+            ghost.hour == hour && !entries.contains {
+                $0.ref == ghost.item.ref && $0.sourceRaw == ghost.item.source.rawValue
+                    && abs(Calendar.current.component(.hour, from: $0.createdAt) - hour) <= 2
+            }
+        }
+    }
+
+    private func ghostRow(_ ghost: TodayGhost) -> some View {
+        let calories = NutrientValues.sum(entries.map(\.nutrients)).calories
+        return TodayGhostCard(ghost: ghost)
+            .slideQuantity(axis: .horizontal, food: ghost.item, current: nil, usual: ghost.grams, magnets: ghost.quantities,
+                           left: targets.calories - calories,
+                           onTap: { confirm(ghost, grams: ghost.grams) },
+                           onCommit: { confirm(ghost, grams: $0) },
+                           onHold: nil)
+            .accessibilityLabel("Suggestion : \(ghost.item.name), \(Formatters.number(ghost.grams, maxFractionDigits: 0)) \(ghost.item.unitSymbol)")
+            .accessibilityHint("Noter à \(TodayTimeFormat.hour(ghost.hour))")
+            .padding(.leading, TodayTimelineMetrics.leading)
+            .padding(.trailing, TodayTimelineMetrics.cardTrailing)
+            .padding(.bottom, 6)
+            .todayTimelineRow()
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    withAnimation(.quick) { ghosts.removeAll { $0.id == ghost.id } }
+                } label: {
+                    Label("Masquer", systemImage: "eye.slash")
+                }
+                .tint(Theme.textQuaternary)
+            }
+    }
+
+    private func confirm(_ ghost: TodayGhost, grams: Double) {
+        var place = LogContext.slot(day: day, hour: ghost.hour)
+        if ghost.hour == currentHour { place.time = nil }
+        let context = modelContext
+        withAnimation(.quick) {
+            let id = QuickLog.add(ghost.item, grams: grams, at: place, in: context)
+            appState.undo = UndoNotice(text: QuickLog.summary(ghost.item, grams: grams)) { QuickLog.delete([id], in: context) }
+        }
+    }
+
     // MARK: - Entry rows
 
     private func entryRow(_ entry: JournalEntry) -> some View {
@@ -399,6 +462,8 @@ struct TodayDayContent: View {
         .overlay(alignment: .trailing) {
             TodayEntryControls(entry: entry, isEditing: appState.keypad?.id == Self.keypadID(entry),
                                onQuantity: { editQuantity(entry) },
+                               onSlide: { QuickLog.setGrams($0, of: entry.id, in: modelContext) },
+                               left: targets.calories - NutrientValues.sum(entries.map(\.nutrients)).calories,
                                onDrag: { dragged(entry, to: $0) })
         }
         .opacity(drag?.id == entry.id ? 0.4 : 1)

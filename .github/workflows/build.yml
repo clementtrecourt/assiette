@@ -95,8 +95,9 @@ jobs:
         if: failure()
         run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
 
+  # Intel runner: a separate pool, so both jobs do not wait for the same scarce machines.
   ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

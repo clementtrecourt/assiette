@@ -34,7 +34,8 @@ struct ProfileBackup: Codable {
     var settings: [String: Bool]?
 
     static let settingKeys = ["dashboard.showRemaining", "dashboard.balanceExpenditure",
-                              "today.headerShowsConsumed", "today.hideFoodDetails", "today.hideEmptyHours"]
+                              "today.headerShowsConsumed", "today.hideFoodDetails", "today.hideEmptyHours",
+                              "today.hideSuggestions"]
 
     struct Health: Codable {
         var day: Date

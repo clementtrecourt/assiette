@@ -41,6 +41,7 @@ shot 13-objectif-rythme -startTab program -startSheet goal-rate
 for tool in solver week roadmap feast breakfast physique pots naming scale review; do
   shot "20-outil-$tool" -startTab progress -startTool "$tool"
 done
+WAIT=9 shot 29-widget -startTab progress -showWidget
 shot 30-saisie-accueil -startTab progress -keypad food
 shot 31-saisie-journal -startTab today -keypad entry
 shot 32-saisie-objectif -startTab program -keypad day

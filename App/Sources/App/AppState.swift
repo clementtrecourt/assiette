@@ -54,6 +54,8 @@ final class AppState {
     var showingCheckIn = false
     /// Number being typed on the keypad docked in the main tabs (nil = the search bar is there).
     var keypad: KeypadSession?
+    /// Quantity under the finger during a slide, shown large at the top of the screen.
+    var sliding: SlideReadout?
     /// Last thing done in one tap from the main tabs, while it can still be undone.
     var undo: UndoNotice?
     /// Planning tool shown full page (nil = none).

@@ -22,6 +22,7 @@ struct TodayMoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("today.hideFoodDetails") private var hideFoodDetails = false
     @AppStorage("today.hideEmptyHours") private var hideEmptyHours = false
+    @AppStorage("today.hideSuggestions") private var hideSuggestions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,10 +58,12 @@ struct TodayMoreSheet: View {
             toggleRow("Masquer les détails", icon: "chevron.up.circle.fill", isOn: $hideFoodDetails)
             separator
             toggleRow("Masquer les heures vides", icon: "hourglass", isOn: $hideEmptyHours)
+            separator
+            toggleRow("Masquer les suggestions", icon: "wand.and.stars", isOn: $hideSuggestions)
             Spacer(minLength: 0)
         }
         .tint(Theme.textPrimary)
-        .presentationDetents([.height(420)])
+        .presentationDetents([.height(477)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.raised)
         .presentationCornerRadius(22)

@@ -1,33 +1,6 @@
 import AppIntents
 import SwiftData
 import SwiftUI
-import WidgetKit
-
-/// Keeps the widget's figures up to date. Does nothing in builds without the widget.
-struct WidgetFeedModifier: ViewModifier {
-    @Environment(\.weekdayCalorieTargets) private var overrides
-    @Query private var entries: [JournalEntry]
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-    @State private var written: WidgetFeed?
-
-    init() {
-        let start = Date.now.startOfDay.adding(days: -1)
-        _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
-    }
-
-    private var feed: WidgetFeed? {
-        guard let profile = profiles.first else { return nil }
-        return .init(remaining: RemainingToday(profile: profile, entries: entries, overrides: overrides))
-    }
-
-    func body(content: Content) -> some View {
-        content.task(id: feed) {
-            guard let feed, feed != written, feed.write() else { return }
-            written = feed
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetFeed.kind)
-        }
-    }
-}
 
 /// What is left to eat today, weekly balance included.
 @MainActor
@@ -54,14 +27,6 @@ struct RemainingToday {
             }
         }
         self.init(profile: profile, entries: entries, overrides: overrides)
-    }
-}
-
-private extension WidgetFeed {
-    @MainActor
-    init(remaining: RemainingToday) {
-        self.init(day: Date.now.startOfDay, target: remaining.target.calories.rounded(), kcal: remaining.left.calories.rounded(),
-                  carbs: remaining.left.carbs.rounded(), protein: remaining.left.protein.rounded(), fat: remaining.left.fat.rounded())
     }
 }
 
