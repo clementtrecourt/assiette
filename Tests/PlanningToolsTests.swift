@@ -75,20 +75,23 @@ final class PlanningToolsTests: XCTestCase {
         XCTAssertEqual(AssiettePlan.stored().ceilingKg, 81)
     }
 
-    func testBalanceStartsOnMondayAndAgainAfterAReset() throws {
+    /// Without a start the balance stays off with nothing on screen to say so.
+    func testBalanceAlwaysHasAStart() throws {
         let suite = "plan-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = PlanStore(defaults: defaults)
         let thursday = try XCTUnwrap(EngineDayKey.date("2030-01-10"))
-        store.startCarryIfNeeded(today: thursday)
+        let nextWeek = thursday.adding(days: 7)
+        let store = PlanStore(defaults: defaults, today: thursday)
         XCTAssertEqual(store.plan.carrySince, "2030-01-07")
         XCTAssertEqual(AssiettePlan.stored(defaults).carrySince, "2030-01-07")
-        store.startCarryIfNeeded(today: thursday.adding(days: 7))
-        XCTAssertEqual(store.plan.carrySince, "2030-01-07", "the start never moves")
-        store.reset()
-        store.startCarryIfNeeded(today: thursday.adding(days: 7))
-        XCTAssertEqual(store.plan.carrySince, "2030-01-14")
+        XCTAssertEqual(PlanStore(defaults: defaults, today: nextWeek).plan.carrySince, "2030-01-07", "the start never moves")
+
+        store.replace(with: AssiettePlan(), today: nextWeek)
+        XCTAssertEqual(store.plan.carrySince, "2030-01-14", "a restored plan without a start gets one")
+        XCTAssertEqual(AssiettePlan.stored(defaults).carrySince, "2030-01-14")
+        store.reset(today: thursday)
+        XCTAssertEqual(store.plan.carrySince, "2030-01-07")
     }
 
     func testPlanWithMissingFieldsStillDecodes() throws {

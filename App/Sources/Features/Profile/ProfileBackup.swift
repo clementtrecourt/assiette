@@ -696,7 +696,7 @@ enum ProfileBackupService {
                 UserDefaults.standard.removeObject(forKey: WeekdayCalorieTargets.storageKey)
             }
             // An archive from before the planning tools says nothing about them: keep the phone's.
-            if let plan = backup.plan { PlanStore.shared.plan = plan }
+            if let plan = backup.plan { PlanStore.shared.replace(with: plan) }
             if let name = backup.profile?.displayName { UserDefaults.standard.set(name, forKey: "profile.displayName") }
             for key in ProfileBackup.settingKeys {
                 if let value = backup.settings?[key] {

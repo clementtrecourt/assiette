@@ -78,6 +78,14 @@ struct AssiettePlan: Codable, Equatable, Sendable {
         return (sorted.first { $0.day >= start } ?? last, last)
     }
 
+    /// The balance starts with the current week when the plan has no start yet.
+    func started(on today: Date) -> AssiettePlan {
+        guard carrySince == nil else { return self }
+        var plan = self
+        plan.carrySince = EngineDayKey.string(today.startOfDay.adding(days: -CoachingFormat.mondayIndex(of: today)))
+        return plan
+    }
+
     static let storageKey = "plan.data"
 
     static func stored(_ defaults: UserDefaults = .standard) -> AssiettePlan {
@@ -102,27 +110,33 @@ final class PlanStore {
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, today: Date = .now) {
         self.defaults = defaults
-        plan = AssiettePlan.stored(defaults)
+        let stored = AssiettePlan.stored(defaults)
+        let started = stored.started(on: today)
+        plan = started
+        // `didSet` does not run here, and a start that is not saved would move every week.
+        if started != stored { write(started) }
     }
 
-    /// The balance starts with the week the feature is first opened in.
-    func startCarryIfNeeded(today: Date = .now) {
-        guard plan.carrySince == nil else { return }
-        plan.carrySince = EngineDayKey.string(today.startOfDay.adding(days: -CoachingFormat.mondayIndex(of: today)))
+    /// Takes a restored plan, which may come from before the balance had a start.
+    func replace(with plan: AssiettePlan, today: Date = .now) {
+        self.plan = plan.started(on: today)
     }
 
-    func reset() {
-        plan = AssiettePlan()
-        defaults.removeObject(forKey: AssiettePlan.storageKey)
+    func reset(today: Date = .now) {
+        plan = AssiettePlan().started(on: today)
     }
 
     private func save() {
+        write(plan)
+        NotificationCenter.default.post(name: NutritionSync.syncNow, object: nil)
+    }
+
+    private func write(_ plan: AssiettePlan) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(plan) else { return }
         defaults.set(data, forKey: AssiettePlan.storageKey)
-        NotificationCenter.default.post(name: NutritionSync.syncNow, object: nil)
     }
 }

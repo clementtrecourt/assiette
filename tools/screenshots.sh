@@ -51,4 +51,5 @@ xcrun simctl uninstall "$SIM" "$BID"
 xcrun simctl install "$SIM" "$APP"
 xcrun simctl launch "$SIM" "$BID" >/dev/null; sleep 6
 xcrun simctl io "$SIM" screenshot --type=png "$OUT/00-accueil.png" >/dev/null; echo "captured onboarding"
+tools/check_balance_start.sh "$SIM"
 ls -la "$OUT"

@@ -61,8 +61,6 @@ struct WeekBalanceModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.weekdayCalorieTargets, targets)
-            // Again whenever the date goes missing (data erased, plan replaced), not only at launch.
-            .task(id: PlanStore.shared.plan.carrySince) { PlanStore.shared.startCarryIfNeeded() }
     }
 
     private var targets: WeekdayCalorieTargets {
