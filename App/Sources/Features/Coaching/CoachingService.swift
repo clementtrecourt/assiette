@@ -112,6 +112,12 @@ enum CoachingService {
             }
         }
 
+        // A special day is barely logged: its estimate stands in for what is missing.
+        for (key, kcal) in PlanStore.shared.plan.specialDays {
+            guard let day = EngineDayKey.date(key), day <= todayStart else { continue }
+            intakeByDay[day] = max(Double(kcal), intakeByDay[day] ?? 0)
+        }
+
         let initial = profile.initialExpenditure ?? GoalCalculator.targets(for: profile).tdee
         var snapshot = CoachingSnapshot(initialExpenditure: initial, expenditure: initial)
         let firstDay = (Array(intakeByDay.keys) + Array(weightsByDay.keys)).filter { $0 <= todayStart }.min()

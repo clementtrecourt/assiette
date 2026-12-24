@@ -65,12 +65,12 @@ struct ReviewView: View {
 
     private func week(_ profile: UserProfile) -> Week {
         let days = WeekBalance.week(of: monday, eaten: WeekBalance.eaten(entries), profile: profile, targets: overrides)
-        let logged = days.filter { $0.result.status == .counted }
+        let logged = days.filter { $0.result.status == .counted || $0.isSpecial }
         let protein = Dictionary(grouping: entries) { $0.day.startOfDay }.mapValues { NutrientValues.sum($0.map(\.nutrients)).protein }
         let sunday = monday.adding(days: 6).startOfDay
         let byDay = ToolWeights.byDay(weights)
         return Week(monday: monday, logged: logged,
-                    proteinDays: logged.filter { (protein[$0.date] ?? 0) >= profile.proteinTarget * 0.93 }.count,
+                    proteinDays: logged.filter { !$0.isSpecial && (protein[$0.date] ?? 0) >= profile.proteinTarget * 0.93 }.count,
                     weightChange: EngineRoadmap.measuredRate(byDay, on: sunday),
                     weight: EngineRoadmap.weekAverage(byDay, endingOn: sunday))
     }
@@ -103,7 +103,7 @@ struct ReviewView: View {
                 ForEach(week.peaks) { day in
                     ToolRow(label: "Dont \(CoachingFormat.weekdayDay(day.date))", value: Formatters.kcal(day.eaten), color: Theme.fat)
                 }
-                ToolRow(label: "Protéines au rendez-vous", value: "\(week.proteinDays) jours sur \(week.logged.count)")
+                ToolRow(label: "Protéines au rendez-vous", value: "\(week.proteinDays) jours sur \(week.logged.filter { !$0.isSpecial }.count)")
                 if let weight = week.weight {
                     ToolRow(label: "Poids, moyenne 7 jours",
                             value: "\(Formatters.number(weight, maxFractionDigits: 2)) kg" + (week.weightChange.map { " (\(CoachingFormat.signed($0, digits: 2)))" } ?? ""))

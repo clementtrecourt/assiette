@@ -45,6 +45,11 @@ WAIT=16 shot 29-widget -startTab progress -showWidget
 shot 30-saisie-accueil -startTab progress -keypad food
 shot 31-saisie-journal -startTab today -keypad entry
 shot 32-saisie-objectif -startTab program -keypad day
+shot 34-speciale-journal -startTab today -specialDay
+shot 34-speciale-menu -startTab today -startSheet more -specialDay
+shot 34-menu -startTab today -startSheet more
+shot 34-speciale-semaine -startTab progress -startTool week -specialDay
+shot 34-speciale-accueil -startTab progress -specialDay
 # Last: removes today's weigh-in and meals from the demo data.
 shot 33-matin -startTab progress -morning
 xcrun simctl uninstall "$SIM" "$BID"

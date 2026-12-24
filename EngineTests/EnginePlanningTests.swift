@@ -196,6 +196,29 @@ final class EnginePlanningTests: XCTestCase {
         XCTAssertEqual(EngineFeast.plan(feasts: feasts, following: [1300], mode: .full, floor: 1200).following, [1200])
     }
 
+    // MARK: Special days
+
+    private func cuts(_ days: [EngineSpecialDay.Day], owed: Double = 0) -> [Int] {
+        EngineSpecialDay.cuts(days, owed: owed, usual: 2000, floor: 1200)
+    }
+
+    func testSpecialDayIsTakenOffTheNextDaysInSmallSteps() {
+        let days = [EngineSpecialDay.Day(base: 2000, estimate: 2600)] + Array(repeating: .init(base: 2000), count: 4)
+        XCTAssertEqual(cuts(days), [0, 250, 250, 100, 0])
+    }
+
+    func testFeastsLowDaysAndSpecialDaysAreNotCut() {
+        let days: [EngineSpecialDay.Day] = [.init(base: 2000, estimate: 2300), .init(base: 3000, isFeast: true), .init(base: 1750),
+                                            .init(base: 2000, estimate: 2100), .init(base: 1900), .init(base: 2000)]
+        XCTAssertEqual(cuts(days), [0, 0, 0, 0, 150, 250])
+    }
+
+    func testSpecialDayKeepsTheFloorAndNeverAddsCalories() {
+        XCTAssertEqual(EngineSpecialDay.cuts([.init(base: 1300), .init(base: 1100)], owed: 900, usual: 1300, floor: 1200), [100, 0])
+        XCTAssertEqual(cuts([.init(base: 2000)], owed: -400), [0])
+        XCTAssertEqual(cuts([.init(base: 2500, estimate: 2000), .init(base: 2000)]), [0, 0])
+    }
+
     // MARK: Review
 
     func testReviewDecision() {

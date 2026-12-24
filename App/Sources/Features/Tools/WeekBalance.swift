@@ -11,6 +11,8 @@ enum WeekBalance {
         var eaten: Double
         var result: EngineWeekCarry.Result
         var isFuture: Bool
+        /// Not logged: `eaten` is an estimate, corrected apart from the balance.
+        var isSpecial = false
         var id: Date { date }
     }
 
@@ -20,7 +22,8 @@ enum WeekBalance {
 
     /// The seven days of the week of `day`. Days after today get no carry: today's journal is open.
     static func week(of day: Date, eaten: [Date: Double], profile: UserProfile,
-                     targets: WeekdayCalorieTargets, today: Date = .now) -> [Day] {
+                     targets: WeekdayCalorieTargets, special: [String: Int] = PlanStore.shared.plan.specialDays,
+                     today: Date = .now) -> [Day] {
         var planned = targets
         planned.carry = [:]
         let preferences = ProgramPreferences.current
@@ -29,12 +32,14 @@ enum WeekBalance {
         let dates = (0..<7).map { start.adding(days: $0).startOfDay }
         let bases = dates.map { profile.targets(on: $0, preferences: preferences, overrides: planned).calories }
         let past = zip(dates, bases).filter { $0.0 <= today }
-        let results = EngineWeekCarry.run(past.map { .init(base: $0.1, eaten: eaten[$0.0]) }, floor: preferences.floor.kcal)
+        let results = EngineWeekCarry.run(past.map { .init(base: $0.1, eaten: special[EngineDayKey.string($0.0)] == nil ? eaten[$0.0] : nil) }, floor: preferences.floor.kcal)
         return dates.indices.map { i in
-            Day(date: dates[i], base: bases[i], eaten: eaten[dates[i]] ?? 0,
+            let logged = eaten[dates[i]] ?? 0
+            let estimate = dates[i] > today ? nil : special[EngineDayKey.string(dates[i])].map(Double.init)
+            return Day(date: dates[i], base: bases[i], eaten: max(logged, estimate ?? 0),
                 result: i < results.count ? results[i]
                     : .init(carry: 0, target: bases[i], status: .empty, balanceAfter: 0),
-                isFuture: dates[i] > today)
+                isFuture: dates[i] > today, isSpecial: special[EngineDayKey.string(dates[i])] != nil)
         }
     }
 
@@ -65,7 +70,7 @@ struct WeekBalanceModifier: ViewModifier {
 
     private var targets: WeekdayCalorieTargets {
         let plan = PlanStore.shared.plan
-        var targets = WeekdayCalorieTargets(data: weekdayData, dated: plan.datedTargets)
+        var targets = WeekdayCalorieTargets(data: weekdayData, plan: plan)
         guard plan.carryEnabled, let profile = profiles.first,
               let since = plan.carrySince.flatMap({ EngineDayKey.date($0) }) else { return targets }
         let eaten = WeekBalance.eaten(entries)
@@ -194,7 +199,11 @@ struct WeekBalanceView: View {
     }
 
     private func detail(_ day: WeekBalance.Day) -> String {
-        if day.isFuture { return "prévu" }
+        if day.isSpecial { return day.isFuture ? "spéciale" : "spéciale ≈ \(Formatters.number(day.eaten, maxFractionDigits: 0))" }
+        if day.isFuture {
+            let cut = store.plan.corrections[EngineDayKey.string(day.date)] ?? 0
+            return cut > 0 ? "correction −\(cut)" : "prévu"
+        }
         if Calendar.current.isDateInToday(day.date) { return "mangé \(Formatters.number(day.eaten, maxFractionDigits: 0))" }
         switch day.result.status {
         case .counted: return "mangé \(Formatters.number(day.eaten, maxFractionDigits: 0))"

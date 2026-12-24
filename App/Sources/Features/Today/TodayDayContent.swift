@@ -49,6 +49,16 @@ private struct TodaySheet: Identifiable {
 }
 
 private extension View {
+    /// Horizontal swipe on the pinned header: previous or next day.
+    func daySwipe(_ onShift: @escaping (Int) -> Void) -> some View {
+        gesture(DragGesture(minimumDistance: 30).onEnded { value in
+            let dx = value.translation.width
+            let dy = value.translation.height
+            guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
+            onShift(dx < 0 ? 1 : -1)
+        })
+    }
+
     /// Full-bleed, separator-less List row on the app background.
     func todayListRow() -> some View {
         listRowInsets(EdgeInsets())
@@ -99,7 +109,7 @@ private struct TodayPinnedHeader: View {
         .onTapGesture {
             withAnimation(.quick) { showsConsumed.toggle() }
         }
-        .gesture(daySwipe)
+        .daySwipe(onShiftDay)
         .sensoryFeedback(.selection, trigger: showsConsumed)
     }
 
@@ -116,16 +126,6 @@ private struct TodayPinnedHeader: View {
         Capsule()
             .fill(on ? Theme.textSecondary : Theme.separatorStrong)
             .frame(width: 6, height: 6)
-    }
-
-    private var daySwipe: some Gesture {
-        DragGesture(minimumDistance: 30)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
-                onShiftDay(dx < 0 ? 1 : -1)
-            }
     }
 }
 
@@ -151,6 +151,7 @@ struct TodayDayContent: View {
     @State private var toast: String?
     @State private var successTick = 0
     @State private var impactTick = 0
+    @State private var plan = PlanStore.shared
     @State private var didRunDemoSheet = false
     @State private var showDatePicker = false
     @State private var showsEarlyHours = false
@@ -186,6 +187,9 @@ struct TodayDayContent: View {
     private var targets: TodayTargets { TodayTargets(profile: profiles.first, day: day, overrides: overrides) }
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
+
+    /// Estimated calories when the day is special.
+    private var specialKcal: Int? { plan.plan.specialDays[EngineDayKey.string(day)] }
 
     private var currentHour: Int? { isToday ? nowHour : nil }
 
@@ -238,7 +242,7 @@ struct TodayDayContent: View {
             TodayDatePickerSheet()
         }
         .sheet(isPresented: $showMore, onDismiss: runPendingMoreAction) {
-            TodayMoreSheet(isToday: isToday, hasEntries: !entries.isEmpty, meals: mealsPresent) { action in
+            TodayMoreSheet(isToday: isToday, hasEntries: !entries.isEmpty, isSpecial: specialKcal != nil, meals: mealsPresent) { action in
                 pendingMoreAction = action
                 showMore = false
             }
@@ -300,8 +304,13 @@ struct TodayDayContent: View {
             }
             // MF (aligned pair): round buttons centred 24 pt under the status bar.
             .padding(.top, 4)
-            TodayPinnedHeader(totals: totals, targets: targets, carry: overrides.carry(on: day), onShiftDay: shiftDay,
-                              onShowWeek: { appState.tool = .week })
+            if let specialKcal {
+                SpecialDayBanner(day: day, kcal: specialKcal) { setSpecial($0) }
+                    .daySwipe(shiftDay)
+            } else {
+                TodayPinnedHeader(totals: totals, targets: targets, carry: overrides.carry(on: day), onShiftDay: shiftDay,
+                                  onShowWeek: { appState.tool = .week })
+            }
             TodayHairline()
         }
         .background(Theme.raised.ignoresSafeArea(edges: .top))
@@ -407,7 +416,7 @@ struct TodayDayContent: View {
 
     /// A ghost leaves once its food is in the journal around its hour.
     private func ghosts(at hour: Int) -> [TodayGhost] {
-        guard isToday else { return [] }
+        guard isToday, specialKcal == nil else { return [] }
         return ghosts.filter { ghost in
             ghost.hour == hour && !entries.contains {
                 $0.ref == ghost.item.ref && $0.sourceRaw == ghost.item.source.rawValue
@@ -570,10 +579,27 @@ struct TodayDayContent: View {
         pendingMoreAction = nil
         switch action {
         case .nutrients: showNutrients = true
+        case .special: toggleSpecial()
         case .copy(let meal): copyFromPreviousDay(meal: meal)
         case .recipe(let meal): askRecipe(meal: meal)
         case .clear: showClearDialog = true
         }
+    }
+
+    // MARK: - Special day
+
+    private func setSpecial(_ kcal: Int?) {
+        guard let profile = profiles.first else { return }
+        SpecialDays.set(kcal, on: day, profile: profile)
+    }
+
+    private func toggleSpecial() {
+        let before = specialKcal
+        withAnimation(.quick) {
+            setSpecial(before == nil ? EngineSpecialDay.defaultKcal : nil)
+            appState.undo = UndoNotice(text: before == nil ? "Journée spéciale" : "Journée comptée à nouveau") { setSpecial(before) }
+        }
+        successTick += 1
     }
 
     // MARK: - Day navigation & clock
@@ -842,6 +868,7 @@ struct TodayDayContent: View {
         case "quickadd": appState.presentAdd(.quick, context: context)
         case "addflow-entry": appState.presentAdd(.search, context: context)
         case "detail": sheet = .detail(DemoSupport.sampleItem, context)
+        case "more": showMore = true
         case "add": sheet = .add(DemoSupport.sampleItem, context)
         default: break
         }

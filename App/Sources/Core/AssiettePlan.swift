@@ -37,6 +37,10 @@ struct AssiettePlan: Codable, Equatable, Sendable {
     /// First day of the first week that uses the balance: older days keep the target they had.
     var carrySince: String?
     var datedTargets: [String: Int] = [:]
+    /// Days eaten without logging, with their estimated calories.
+    var specialDays: [String: Int] = [:]
+    /// Calories taken off the days after a special day (`SpecialDays.corrected`).
+    var corrections: [String: Int] = [:]
     var phases: [RoadmapPhase] = []
     var ceilingKg: Double?
     /// Waist gain, in cm since the first measurement of the phase, that ends a gain.
@@ -55,6 +59,8 @@ struct AssiettePlan: Codable, Equatable, Sendable {
         carryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .carryEnabled)) ?? true
         carrySince = try? c.decodeIfPresent(String.self, forKey: .carrySince)
         datedTargets = (try? c.decodeIfPresent([String: Int].self, forKey: .datedTargets)) ?? [:]
+        specialDays = (try? c.decodeIfPresent([String: Int].self, forKey: .specialDays)) ?? [:]
+        corrections = (try? c.decodeIfPresent([String: Int].self, forKey: .corrections)) ?? [:]
         phases = (try? c.decodeIfPresent([RoadmapPhase].self, forKey: .phases)) ?? []
         ceilingKg = try? c.decodeIfPresent(Double.self, forKey: .ceilingKg)
         waistLimitCm = (try? c.decodeIfPresent(Double.self, forKey: .waistLimitCm)) ?? 2.5

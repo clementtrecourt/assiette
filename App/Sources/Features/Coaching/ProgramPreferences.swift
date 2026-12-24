@@ -167,6 +167,8 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
     /// Weekly balance per day (start of day). Only set for the screens (`WeekBalanceModifier`):
     /// `current`, used by the server report, holds the planned targets.
     var carry: [Date: Double] = [:]
+    /// Taken off the days after a special day.
+    var corrections: [String: Int] = [:]
 
     init(data: Data? = nil, dated: [String: Int] = [:]) {
         self.dated = dated.filter { Self.allowedCalories.contains($0.value) }
@@ -175,8 +177,13 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
         }
     }
 
+    init(data: Data?, plan: AssiettePlan) {
+        self.init(data: data, dated: plan.datedTargets)
+        corrections = plan.corrections
+    }
+
     static var current: Self {
-        Self(data: UserDefaults.standard.data(forKey: storageKey), dated: AssiettePlan.stored().datedTargets)
+        Self(data: UserDefaults.standard.data(forKey: storageKey), plan: .stored())
     }
 
     /// Set or clear just one day, leaving the program and other weekdays alone.
@@ -199,8 +206,10 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
         (dated[EngineDayKey.string(day)] ?? values[CoachingFormat.mondayIndex(of: day) + 1]).map(Double.init)
     }
 
+    /// What the weekly balance and the special days change in the day's own target.
     func carry(on day: Date) -> Double {
-        carry.isEmpty ? 0 : carry[day.startOfDay] ?? 0
+        (carry.isEmpty ? 0 : carry[day.startOfDay] ?? 0)
+            - (corrections.isEmpty ? 0 : Double(corrections[EngineDayKey.string(day)] ?? 0))
     }
 }
 
@@ -328,7 +337,7 @@ extension CoachingCheckIn {
     /// their recorded values unless an explicit recurring target applies to the requested day.
     func targets(on day: Date, preferences: ProgramPreferences = .current,
                  overrides: WeekdayCalorieTargets = .current) -> NutrientValues {
-        guard overrides.calories(on: day) != nil else {
+        guard overrides.calories(on: day) != nil || overrides.carry(on: day) != 0 else {
             return NutrientValues([.calories: calorieTarget, .protein: proteinTarget,
                                    .carbohydrates: carbsTarget, .totalFat: fatTarget])
         }

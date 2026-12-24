@@ -72,6 +72,7 @@ private struct NutritionReport: Encodable {
         formatter.dateFormat = "yyyy-MM-dd"
         let overrides = WeekdayCalorieTargets.current
         let preferences = ProgramPreferences.current
+        let specialDays = AssiettePlan.stored().specialDays
         let days = (0..<28).reversed().map { offset -> NutritionDay in
             let day = today.adding(days: -offset)
             let end = day.adding(days: 1)
@@ -85,14 +86,15 @@ private struct NutritionReport: Encodable {
                 source = "health"
                 intake = DailyMacros(imported)
             }
-            let status = exceptions.contains { $0.contains(day) } ? "excluded"
+            let isSpecial = specialDays[formatter.string(from: day)] != nil
+            let status = isSpecial || exceptions.contains { $0.contains(day) } ? "excluded"
                 : offset == 0 ? "in_progress" : intake == nil ? "missing" : "logged"
             var targets: DailyMacros?
             if offset == 0 {
                 targets = DailyMacros(profile.targets(on: day))
             } else if let change = changes.last(where: { $0.date < end }) {
                 targets = DailyMacros(change.targets(on: day, preferences: preferences, overrides: overrides))
-            } else if overrides.calories(on: day) != nil {
+            } else if overrides.calories(on: day) != nil || overrides.carry(on: day) != 0 {
                 targets = DailyMacros(profile.targets(on: day))
             }
             return NutritionDay(date: formatter.string(from: day), status: status, source: source, intake: intake,

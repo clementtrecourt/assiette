@@ -51,6 +51,9 @@ the add sheet in search mode with the keyboard up. All adding goes through
   hourly timeline: hour pills on a vertical line at the right, per-hour totals (kcal, G, P, L chips)
   and a round "+", food cards (icon tile, name, "kcal · G · P · L · qty", round edit button),
   empty hours show only "+" and the pill, current hour pill outlined in calories blue.
+- **Special day** (journal "⋮"): the day is not logged; it counts as an estimate (4,000 kcal, ±250),
+  which replaces the remaining header. The extra comes off the next days, 250 kcal a day at most
+  (`EngineSpecialDay`); planned party days and days already planned low are left alone.
 - **Remaining header** (`DayRemainingView`): what is left for the day (kcal, G, P, L + bars) stays
   in view on every screen that adds or edits a food: add sheet header, quantity screen opened as
   a sheet (close button + remaining, replaces the nav bar), food detail (one row under the title).

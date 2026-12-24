@@ -3,6 +3,8 @@ import SwiftUI
 /// Action picked in the journal's "Plus" sheet, run by the journal once the sheet has closed.
 enum TodayMoreAction: Equatable {
     case nutrients
+    /// Stop counting this day, or count it again.
+    case special
     /// Copy the previous day (nil = whole day) into this day.
     case copy(Meal?)
     /// Save the day (nil) or one meal as a recipe.
@@ -15,6 +17,7 @@ enum TodayMoreAction: Equatable {
 struct TodayMoreSheet: View {
     let isToday: Bool
     let hasEntries: Bool
+    let isSpecial: Bool
     /// Meals logged this day (recipe options).
     let meals: [Meal]
     let onAction: (TodayMoreAction) -> Void
@@ -27,6 +30,9 @@ struct TodayMoreSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             InsightSheetHeader(title: "Plus") { dismiss() }
+            row(isSpecial ? "Compter à nouveau ce jour" : "Journée spéciale, je ne compte pas",
+                icon: isSpecial ? "arrow.uturn.backward" : "party.popper.fill") { onAction(.special) }
+            separator
             row("Nutriments du jour", icon: "doc.text.fill") { onAction(.nutrients) }
             separator
             Menu {
@@ -63,7 +69,7 @@ struct TodayMoreSheet: View {
             Spacer(minLength: 0)
         }
         .tint(Theme.textPrimary)
-        .presentationDetents([.height(477)])
+        .presentationDetents([.height(533)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.raised)
         .presentationCornerRadius(22)

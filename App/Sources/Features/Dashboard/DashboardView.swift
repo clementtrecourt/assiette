@@ -217,7 +217,7 @@ private struct DashboardContent: View {
 
     private func dailyPage(totals: NutrientValues, targets: DashboardTargets) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Nutrition du jour")
+            Text(PlanStore.shared.plan.specialDays[EngineDayKey.string(today)] == nil ? "Nutrition du jour" : "Journée spéciale")
                 .font(Theme.title)
             DashboardHero(consumed: totals.calories, target: targets.calories, carry: overrides.carry(on: today),
                           showRemaining: showRemaining, revealed: revealed)

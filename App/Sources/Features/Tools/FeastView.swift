@@ -17,6 +17,7 @@ struct FeastView: View {
     private func base(_ day: Date) -> Double {
         var plain = overrides
         plain.carry = [:]
+        plain.corrections = [:]
         plain.dated = [:]
         return profiles.first?.targets(on: day, overrides: plain).calories ?? 2000
     }
@@ -121,7 +122,9 @@ struct FeastView: View {
         }
         // Past days keep their target: the weekly balance and the review still read them.
         let oldest = EngineDayKey.string(Date.now.startOfDay.adding(days: -60))
-        store.plan.datedTargets = dated.filter { $0.key >= oldest }
+        var updated = store.plan
+        updated.datedTargets = dated.filter { $0.key >= oldest }
+        store.plan = profiles.first.map { SpecialDays.corrected(updated, profile: $0) } ?? updated
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         dismiss()
     }

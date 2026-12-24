@@ -38,6 +38,40 @@ final class PlanningToolsTests: XCTestCase {
         XCTAssertEqual(day.carbs, 250) // carbs absorb the 200 kcal
     }
 
+    /// Special day → corrections → the targets every screen reads, then back to normal.
+    func testSpecialDayLowersTheNextDaysAndCanBeUndone() throws {
+        let saved = [ProgramPreferences.storageKey, WeekdayCalorieTargets.storageKey].map { ($0, UserDefaults.standard.data(forKey: $0)) }
+        defer { for (key, data) in saved { UserDefaults.standard.set(data, forKey: key) } }
+        for (key, _) in saved { UserDefaults.standard.removeObject(forKey: key) }
+        let suite = "special-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monday = try XCTUnwrap(EngineDayKey.date("2030-01-07"))
+        let store = PlanStore(defaults: defaults, today: monday)
+        let profile = profile()
+
+        SpecialDays.set(2600, on: monday, profile: profile, store: store, today: monday)
+        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 250, "2030-01-09": 250, "2030-01-10": 100])
+        let targets = WeekdayCalorieTargets(data: nil, plan: AssiettePlan.stored(defaults))
+        let tuesday = profile.targets(on: monday.adding(days: 1), overrides: targets)
+        XCTAssertEqual(tuesday.calories, 1750)
+        XCTAssertEqual(tuesday.protein, 150)
+
+        // The balance leaves the day out: it must not be corrected twice.
+        let week = WeekBalance.week(of: monday, eaten: [monday: 900], profile: profile, targets: targets,
+                                    special: store.plan.specialDays, today: monday.adding(days: 1))
+        XCTAssertEqual(week[0].eaten, 2600)
+        XCTAssertEqual(week[1].result.target, 1750)
+
+        // Changed two days later: what was already taken off counts.
+        SpecialDays.set(2700, on: monday, profile: profile, store: store, today: monday.adding(days: 2))
+        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 250, "2030-01-09": 250, "2030-01-10": 200])
+
+        SpecialDays.set(nil, on: monday, profile: profile, store: store, today: monday)
+        XCTAssertTrue(store.plan.specialDays.isEmpty)
+        XCTAssertTrue(store.plan.corrections.isEmpty)
+    }
+
     func testDatedTargetWinsOverTheWeekday() throws {
         let day = try XCTUnwrap(EngineDayKey.date("2030-01-07"))
         let weekdays = try JSONEncoder().encode([1: 1700])
@@ -53,6 +87,8 @@ final class PlanningToolsTests: XCTestCase {
         var plan = AssiettePlan()
         plan.carrySince = "2030-01-07"
         plan.datedTargets = ["2030-12-25": 3400]
+        plan.specialDays = ["2030-12-24": 4000]
+        plan.corrections = ["2030-12-26": 250]
         plan.phases = [RoadmapPhase(name: "Prise", start: "2030-01-01", end: "2030-03-01", kcal: 2600, slowRate: 0.1, fastRate: 0.2)]
         plan.ceilingKg = 80
         plan.waists = [.init(day: "2030-01-07", cm: 80)]

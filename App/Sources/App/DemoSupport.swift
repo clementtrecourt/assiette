@@ -10,6 +10,7 @@ import SwiftUI
 ///                         wizard | wizard-summary                 (presented from Programme)
 ///   -startRoute <name>    expenditure | weight | goal | balance  (pushed on Accueil)
 ///   -startTool <name>     solver | week | roadmap | …         (any `AppTool`)
+///   -specialDay           make today a special day
 ///   -updateBanner         show the "new version" banner with a fake build
 enum DemoSupport {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
@@ -97,6 +98,11 @@ enum DemoSupport {
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         guard isDemo else { return }
+        // The plan is kept between launches: without the argument the day is a normal one again.
+        let isSpecial = arguments.contains("-specialDay")
+        if isSpecial || !PlanStore.shared.plan.specialDays.isEmpty {
+            SpecialDays.set(isSpecial ? EngineSpecialDay.defaultKcal : nil, on: .now, profile: UserProfile.current(in: context))
+        }
         if isMorning {
             let today = Date.now.startOfDay
             for weight in (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [] where weight.date >= today { context.delete(weight) }
