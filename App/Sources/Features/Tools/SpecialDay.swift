@@ -8,7 +8,8 @@ enum SpecialDays {
     private static let horizonDays = 60
 
     /// `kcal` nil: the day is counted normally again.
-    static func set(_ kcal: Int?, on day: Date, profile: UserProfile, store: PlanStore = .shared, today: Date = .now) {
+    static func set(_ kcal: Int?, on day: Date, profile: UserProfile, store: PlanStore? = nil, today: Date = .now) {
+        let store = store ?? .shared
         var plan = store.plan
         plan.specialDays[EngineDayKey.string(day)] = kcal.map {
             min(max($0, EngineSpecialDay.allowedKcal.lowerBound), EngineSpecialDay.allowedKcal.upperBound)

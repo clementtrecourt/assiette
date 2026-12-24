@@ -22,8 +22,9 @@ enum WeekBalance {
 
     /// The seven days of the week of `day`. Days after today get no carry: today's journal is open.
     static func week(of day: Date, eaten: [Date: Double], profile: UserProfile,
-                     targets: WeekdayCalorieTargets, special: [String: Int] = PlanStore.shared.plan.specialDays,
+                     targets: WeekdayCalorieTargets, special: [String: Int]? = nil,
                      today: Date = .now) -> [Day] {
+        let special = special ?? PlanStore.shared.plan.specialDays
         var planned = targets
         planned.carry = [:]
         let preferences = ProgramPreferences.current
