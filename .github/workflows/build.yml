@@ -13,6 +13,9 @@ on:
       runner:
         description: macOS machine
         default: macos-15-intel
+      shots:
+        description: Only the screenshots whose name matches this pattern
+        default: ""
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.job || 'all' }}-${{ inputs.runner || 'default' }}
@@ -143,6 +146,8 @@ jobs:
             2>&1 | tee build/simulator.log | xcbeautify --renderer github-actions
 
       - name: Simulator screenshots
+        env:
+          SHOTS: ${{ inputs.shots }}
         run: |
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; ph=[x for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; pro=[x for x in ph if 'Pro' in x['name'] and 'Max' not in x['name']]; print((pro or ph)[0]['udid'])")
           tools/screenshots.sh "$SIM" build/test/Build/Products/Debug-iphonesimulator/Assiette.app

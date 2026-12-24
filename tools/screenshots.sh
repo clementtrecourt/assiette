@@ -11,11 +11,19 @@ xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --bat
 xcrun simctl install "$SIM" "$APP"
 shot() { # name, args...
   local name="$1"; shift
+  # The first one always runs: it seeds the demo data.
+  [[ "$name" == 01-journal || "$name" =~ ${SHOTS:-.} ]] || return 0
   xcrun simctl terminate "$SIM" "$BID" 2>/dev/null || true
   xcrun simctl launch "$SIM" "$BID" -demo "$@" >/dev/null
   sleep "${WAIT:-13}"
-  xcrun simctl io "$SIM" screenshot --type=png "$OUT/$name.png" >/dev/null
-  echo "captured $name"
+  # A slow machine is still black after the wait: such a picture is tiny.
+  local try
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    xcrun simctl io "$SIM" screenshot --type=png "$OUT/$name.png" >/dev/null
+    if (( $(wc -c < "$OUT/$name.png") > 100000 )); then echo "captured $name (try $try)"; return 0; fi
+    sleep 6
+  done
+  echo "BLACK $name"
 }
 WAIT=16 shot 01-journal -startTab today        # first launch seeds demo data
 shot 02-recherche -startTab today -startSheet search
