@@ -138,7 +138,7 @@ struct WeekBalanceView: View {
                 }
                 // The correction may run past Sunday, out of this screen.
                 if let correction = SpecialDays.summary(store.plan, after: .now) {
-                    ToolNote("Journées spéciales. \(correction).")
+                    ToolNote("Journées spéciales. \(correction)")
                 }
             }
             ToolCard {
