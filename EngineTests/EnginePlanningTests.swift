@@ -204,22 +204,22 @@ final class EnginePlanningTests: XCTestCase {
 
     func testSpecialDayIsTakenOffTheVeryNextDays() {
         let days = [EngineSpecialDay.Day(base: 2000, estimate: 3400)] + Array(repeating: .init(base: 2000), count: 4)
-        XCTAssertEqual(cuts(days), [0, 600, 600, 200, 0])
+        XCTAssertEqual(cuts(days), [0, 550, 550, 300, 0])
     }
 
-    /// Two feasts in a row, then days already planned a little low: all paid back within five days.
-    func testTwoFeastsArePaidBackWithinTheWeek() {
+    /// Two feasts in a row, then days already planned a little low: all paid back within six days.
+    func testTwoFeastsArePaidBackWithinAWeek() {
         let days: [EngineSpecialDay.Day] = [.init(base: 2900, estimate: 4750, isFeast: true), .init(base: 2900, estimate: 4250, isFeast: true),
                                             .init(base: 2350), .init(base: 2350)] + Array(repeating: .init(base: 2620), count: 5)
         let cuts = EngineSpecialDay.cuts(days, owed: 0, usual: 2620, floor: 1200)
-        XCTAssertEqual(cuts, [0, 0, 516, 516, 786, 786, 596, 0, 0])
+        XCTAssertEqual(cuts, [0, 0, 450, 450, 720, 720, 720, 140, 0])
         XCTAssertEqual(cuts.reduce(0, +), 3200)
     }
 
     func testFeastsLowDaysAndSpecialDaysAreNotCut() {
         let days: [EngineSpecialDay.Day] = [.init(base: 2000, estimate: 2300), .init(base: 3000, isFeast: true), .init(base: 1400),
                                             .init(base: 2000, estimate: 2500), .init(base: 1900), .init(base: 2000)]
-        XCTAssertEqual(cuts(days), [0, 0, 0, 0, 500, 300])
+        XCTAssertEqual(cuts(days), [0, 0, 0, 0, 450, 350])
     }
 
     func testSpecialDayKeepsTheFloorAndNeverAddsCalories() {
