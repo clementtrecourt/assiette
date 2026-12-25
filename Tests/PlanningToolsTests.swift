@@ -50,22 +50,22 @@ final class PlanningToolsTests: XCTestCase {
         let store = PlanStore(defaults: defaults, today: monday)
         let profile = profile()
 
-        SpecialDays.set(2600, on: monday, profile: profile, store: store, today: monday)
-        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 250, "2030-01-09": 250, "2030-01-10": 100])
+        SpecialDays.set(2800, on: monday, profile: profile, store: store, today: monday)
+        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 600, "2030-01-09": 200])
         let targets = WeekdayCalorieTargets(data: nil, plan: AssiettePlan.stored(defaults))
         let tuesday = profile.targets(on: monday.adding(days: 1), overrides: targets)
-        XCTAssertEqual(tuesday.calories, 1750)
+        XCTAssertEqual(tuesday.calories, 1400)
         XCTAssertEqual(tuesday.protein, 150)
 
         // The balance leaves the day out: it must not be corrected twice.
         let week = WeekBalance.week(of: monday, eaten: [monday: 900], profile: profile, targets: targets,
                                     special: store.plan.specialDays, today: monday.adding(days: 1))
-        XCTAssertEqual(week[0].eaten, 2600)
-        XCTAssertEqual(week[1].result.target, 1750)
+        XCTAssertEqual(week[0].eaten, 2800)
+        XCTAssertEqual(week[1].result.target, 1400)
 
         // Changed two days later: what was already taken off counts.
-        SpecialDays.set(2700, on: monday, profile: profile, store: store, today: monday.adding(days: 2))
-        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 250, "2030-01-09": 250, "2030-01-10": 200])
+        SpecialDays.set(2900, on: monday, profile: profile, store: store, today: monday.adding(days: 2))
+        XCTAssertEqual(store.plan.corrections, ["2030-01-08": 600, "2030-01-09": 200, "2030-01-10": 100])
 
         SpecialDays.set(nil, on: monday, profile: profile, store: store, today: monday)
         XCTAssertTrue(store.plan.specialDays.isEmpty)

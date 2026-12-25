@@ -51,6 +51,16 @@ enum SpecialDays {
         for (date, cut) in zip(dates, cuts) where cut > 0 { plan.corrections[EngineDayKey.string(date)] = cut }
         return plan
     }
+
+    /// What is taken off after `day`, in one sentence; nil when nothing is.
+    static func summary(_ plan: AssiettePlan, after day: Date) -> String? {
+        let key = EngineDayKey.string(day)
+        let next = plan.corrections.filter { $0.key > key }
+        guard let cut = next.values.max(), let first = next.keys.min().flatMap({ EngineDayKey.date($0) }),
+              let last = next.keys.max().flatMap({ EngineDayKey.date($0) }) else { return nil }
+        if first == last { return "Correction : −\(cut) kcal le \(Formatters.shortDate(first))" }
+        return "Correction : jusqu'à −\(cut) kcal/jour, du \(Formatters.shortDate(first)) au \(Formatters.shortDate(last))"
+    }
 }
 
 /// Replaces the journal's remaining header on a special day: the estimate, −/+, and what follows.
@@ -61,14 +71,7 @@ struct SpecialDayBanner: View {
 
     @State private var store = PlanStore.shared
 
-    private var correction: String {
-        let key = EngineDayKey.string(day)
-        let next = store.plan.corrections.filter { $0.key > key }
-        guard let cut = next.values.max(), let first = next.keys.min().flatMap({ EngineDayKey.date($0) }),
-              let last = next.keys.max().flatMap({ EngineDayKey.date($0) }) else { return "Rien à corriger ensuite" }
-        if first == last { return "Correction : −\(cut) kcal le \(Formatters.shortDate(first))" }
-        return "Correction : jusqu'à −\(cut) kcal/jour, du \(Formatters.shortDate(first)) au \(Formatters.shortDate(last))"
-    }
+    private var correction: String { SpecialDays.summary(store.plan, after: day) ?? "Rien à corriger ensuite" }
 
     var body: some View {
         HStack(spacing: 12) {
