@@ -27,28 +27,20 @@ enum SpecialDays {
         targets.carry = [:]
         func base(_ day: Date) -> Double { profile.targets(on: day, overrides: targets).calories }
 
-        let oldest = EngineDayKey.string(today.adding(days: -memoryDays))
-        let past = plan.specialDays.filter { $0.key >= oldest && $0.key < todayKey }
-        var owed = past.reduce(0.0) { sum, item in
-            guard let day = EngineDayKey.date(item.key) else { return sum }
-            return sum + max(0, Double(item.value) - base(day))
-        }
-        if let first = past.keys.min() {
-            owed -= plan.corrections.filter { $0.key > first && $0.key < todayKey }.reduce(0) { $0 + Double($1.value) }
-        }
-
-        let dates = (0..<horizonDays).map { today.adding(days: $0).startOfDay }
+        // From the oldest special day still in memory, so that what was already taken off counts.
+        let dates = (-memoryDays..<horizonDays).map { today.adding(days: $0).startOfDay }
         let days = dates.map { date in
             let key = EngineDayKey.string(date)
             return EngineSpecialDay.Day(base: base(date), estimate: plan.specialDays[key].map(Double.init),
-                                        isFeast: plan.datedTargets[key].map { Double($0) > profile.calorieTarget } ?? false)
+                                        isFeast: plan.datedTargets[key].map { Double($0) > profile.calorieTarget } ?? false,
+                                        taken: key < todayKey ? Double(plan.corrections[key] ?? 0) : nil)
         }
-        let cuts = EngineSpecialDay.cuts(days, owed: owed, usual: profile.calorieTarget, floor: ProgramPreferences.current.floor.kcal)
+        let cuts = EngineSpecialDay.cuts(days, usual: profile.calorieTarget, floor: ProgramPreferences.current.floor.kcal)
 
         var plan = plan
         let kept = EngineDayKey.string(today.adding(days: -horizonDays))
         plan.corrections = plan.corrections.filter { $0.key >= kept && $0.key < todayKey }
-        for (date, cut) in zip(dates, cuts) where cut > 0 { plan.corrections[EngineDayKey.string(date)] = cut }
+        for (date, cut) in zip(dates, cuts) where cut > 0 && date >= today { plan.corrections[EngineDayKey.string(date)] = cut }
         return plan
     }
 
