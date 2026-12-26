@@ -8,7 +8,7 @@ import UIKit
 ///   -bench seed    fills an empty store, then quits
 ///   -bench launch  notes how long the launch took, then quits
 ///   -bench run     plays the whole scenario, then quits
-///   -bench loop-…  repeats one gesture for half a minute, for tools/perf/profile.sh
+///   -bench loop-…  repeats one gesture for three minutes, for tools/perf/profile.sh
 /// Results go to Documents/bench.json; tools/perf/bench.sh compares two builds.
 @MainActor
 enum PerfBench {
@@ -143,7 +143,7 @@ enum PerfBench {
     }
 
     private static func loop(_ gesture: String, _ appState: AppState, _ context: ModelContext) async {
-        let end = CACurrentMediaTime() + 30
+        let end = CACurrentMediaTime() + 180
         var turn = 0
         var logged: UUID?
         if gesture == "digit" || gesture == "journal" {
