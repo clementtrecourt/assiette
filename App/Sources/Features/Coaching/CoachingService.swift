@@ -82,7 +82,7 @@ enum CoachingService {
     }
 
     /// Weekly change in kg for a rate in % of body weight (positive number).
-    static func weeklyKg(ratePercent: Double, weightKg: Double) -> Double {
+    nonisolated static func weeklyKg(ratePercent: Double, weightKg: Double) -> Double {
         ratePercent * weightKg / 100
     }
 

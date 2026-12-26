@@ -58,7 +58,9 @@ A real journal holds years of weigh-ins; the demo one holds 30 days and hides wh
 
 * The whole history is only read in the background: `CoachingStore.shared` (engine results for every
   screen), `NutritionSync` (report and archive) and `HealthNutrition` each use their own `ModelContext`.
-  A `@Query` of a screen is bounded by a date or a `fetchLimit`.
+  A `@Query` reads all its rows again on the main thread at each save, even for a hidden tab, and also
+  when a `body` that reads it runs again. The main screens and the search have none: they show the plain
+  values of `HomeStore.shared`, read once in the background after each save.
 * Food logged today never changes the engine: `DashboardDigest.engineKey` leaves it out. A change of past
   weigh-ins, exceptions or backups calls `CoachingStore.shared.refresh()` itself.
 * Work out once per change of the data (`DashboardDigest`), then draw. What follows a finger or a key

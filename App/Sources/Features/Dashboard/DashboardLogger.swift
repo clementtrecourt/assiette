@@ -11,11 +11,13 @@ struct DashboardLogger: View {
         var id: String { item.id }
     }
 
-    /// Entries of the last 30 days.
-    let entries: [JournalEntry]
-    let weights: [WeightEntry]
-    /// Changes when a past day does.
-    let pastKcal: Double
+    /// Food logged from here, by its quantity as just typed: the store follows a moment later.
+    private struct Logged {
+        var id: UUID
+        var grams: Double
+    }
+
+    let digest: DashboardDigest
     /// Calories left today.
     let left: Double
 
@@ -24,8 +26,8 @@ struct DashboardLogger: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [Row] = []
     @State private var usualBreakfast: [UsualBreakfast.Food] = []
-    /// Foods logged from here since the app came to the front (food id → entry).
-    @State private var logged: [String: UUID] = [:]
+    /// Since the app came to the front, by food id.
+    @State private var logged: [String: Logged] = [:]
     /// Hour the foods on screen were chosen for.
     @State private var rankedHour = 0
 
@@ -38,7 +40,7 @@ struct DashboardLogger: View {
 
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if UsualBreakfast.isPending(entries, now: DemoSupport.now) { breakfast }
+            if UsualBreakfast.isPending(isLogged: digest.hasBreakfast, now: DemoSupport.now) { breakfast }
             if !rows.isEmpty {
                 Text("Vos habitudes vers \(rankedHour) h")
                     .font(Theme.caption)
@@ -52,12 +54,13 @@ struct DashboardLogger: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WeighInCard(weights: weights)
+            WeighInCard(weights: digest.weights)
             suggestions
         }
         .onAppear { if rows.isEmpty { refresh() } }
-        .onChange(of: entries.isEmpty) { _, _ in if rows.isEmpty { refresh() } }
-        .onChange(of: pastKcal, initial: true) { _, _ in refreshBreakfast() }
+        .onChange(of: digest.loggedDays) { _, _ in if rows.isEmpty { refresh() } }
+        .onChange(of: digest.pastKcal, initial: true) { _, _ in refreshBreakfast() }
+        .onChange(of: digest.totals) { _, _ in followJournal() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, !isTypingFood else { return }
             logged = [:]
@@ -91,7 +94,7 @@ struct DashboardLogger: View {
     // MARK: Foods
 
     private func refresh() {
-        let foods = FoodHistory(entries)
+        let foods = FoodHistory(HomeStore.shared.history)
         rankedHour = Calendar.current.component(.hour, from: DemoSupport.now)
         rows = EngineSuggestions.rank(foods.logs, now: DemoSupport.now).prefix(Self.tiles).compactMap { key in
             foods.item(key).map { Row(item: $0, quantities: foods.quantities(key)) }
@@ -101,11 +104,17 @@ struct DashboardLogger: View {
     /// Made of past days only.
     private func refreshBreakfast() {
         guard Meal.suggested(for: DemoSupport.now) == .breakfast else { return }
-        usualBreakfast = UsualBreakfast.foods(from: entries, today: DemoSupport.now).filter(\.isOn)
+        usualBreakfast = UsualBreakfast.foods(from: HomeStore.shared.history, today: DemoSupport.now).filter(\.isOn)
     }
 
-    private func currentEntry(_ row: Row) -> JournalEntry? {
-        logged[row.id].flatMap { id in entries.first { $0.id == id } }
+    /// Entries changed or deleted from another screen since. Not while a quantity is typed here, which
+    /// is ahead of the store.
+    private func followJournal() {
+        guard !logged.isEmpty, !isTypingFood else { return }
+        let today = HomeStore.shared.history.reversed().prefix { $0.day >= digest.today }
+        logged = logged.compactMapValues { known in
+            today.first { $0.id == known.id }.map { Logged(id: $0.id, grams: $0.grams) }
+        }
     }
 
     /// Tap: the last quantity. Press and slide up or down: another one. Press and hold: keypad.
@@ -118,7 +127,7 @@ struct DashboardLogger: View {
     }
 
     private func tile(_ row: Row) -> some View {
-        let grams = currentEntry(row)?.grams
+        let grams = logged[row.id]?.grams
         let usual = row.quantities.first ?? row.item.defaultGrams
         let isTyping = appState.keypad?.id == "food:\(row.id)"
         return VStack(spacing: 2) {
@@ -147,9 +156,9 @@ struct DashboardLogger: View {
     }
 
     private func tap(_ row: Row, usual: Double) {
-        if let id = logged[row.id], currentEntry(row) != nil {
+        if let known = logged[row.id] {
             appState.closeKeypad()
-            QuickLog.delete([id], in: modelContext)
+            QuickLog.delete([known.id], in: modelContext)
             logged[row.id] = nil
             appState.undo = nil
         } else {
@@ -160,13 +169,13 @@ struct DashboardLogger: View {
     private func set(_ row: Row, grams: Double) {
         appState.closeKeypad()
         let id: UUID
-        if let known = logged[row.id], currentEntry(row) != nil {
-            id = known
+        if let known = logged[row.id], QuickLog.entry(known.id, in: modelContext) != nil {
+            id = known.id
             QuickLog.setGrams(grams, of: id, in: modelContext)
         } else {
             id = QuickLog.add(row.item, grams: grams, at: .now, in: modelContext)
-            logged[row.id] = id
         }
+        logged[row.id] = Logged(id: id, grams: grams)
         notice(row, grams: grams, id: id)
     }
 
@@ -183,20 +192,21 @@ struct DashboardLogger: View {
     /// Another quantity: logged from the first digit, corrected by the next ones.
     private func type(_ row: Row) {
         appState.undo = nil
-        let current = currentEntry(row)?.grams
         // Deleted from the journal since: the digits make a new entry.
-        if current == nil { logged[row.id] = nil }
+        if let known = logged[row.id], QuickLog.entry(known.id, in: modelContext) == nil { logged[row.id] = nil }
+        let current = logged[row.id]?.grams
         appState.openKeypad(.grams(id: "food:\(row.id)", name: row.item.name, unit: row.item.unitSymbol,
                                    usual: row.quantities.first ?? row.item.defaultGrams, current: current) { grams in
-            if let id = logged[row.id] {
+            if let known = logged[row.id] {
                 if let value = grams ?? current {
-                    QuickLog.setGrams(value, of: id, in: modelContext)
+                    logged[row.id]?.grams = value
+                    QuickLog.setGrams(value, of: known.id, in: modelContext)
                 } else {
-                    QuickLog.delete([id], in: modelContext)
+                    QuickLog.delete([known.id], in: modelContext)
                     logged[row.id] = nil
                 }
             } else if let grams {
-                logged[row.id] = QuickLog.add(row.item, grams: grams, at: .now, in: modelContext)
+                logged[row.id] = Logged(id: QuickLog.add(row.item, grams: grams, at: .now, in: modelContext), grams: grams)
             }
         })
     }
@@ -264,7 +274,8 @@ struct WeighInCard: View {
     static let keypadID = "weight"
     private static let skippedKey = "weighIn.skippedDay"
 
-    let weights: [WeightEntry]
+    /// Latest ones, oldest first.
+    let weights: [ProgressChartPoint]
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WeighInCard.skippedKey) private var skippedDay = ""
@@ -274,14 +285,15 @@ struct WeighInCard: View {
 
     /// Only for someone who weighs in regularly, in the morning, until today's weight is known
     /// (typed here or read from Apple Health).
-    static func isDue(_ weights: [WeightEntry], now: Date) -> Bool {
+    static func isDue(_ weights: [ProgressChartPoint], now: Date) -> Bool {
         guard (4..<11).contains(Calendar.current.component(.hour, from: now)) else { return false }
         let recent = weights.filter { $0.date >= now.startOfDay.adding(days: -14) }
         return recent.count >= 3 && !recent.contains { Calendar.current.isDate($0.date, inSameDayAs: now) }
     }
 
     var body: some View {
-        let isDue = Self.isDue(weights, now: DemoSupport.now)
+        // Saved a moment ago: the store does not know it yet.
+        let isDue = !appState.hasJustWeighedIn && Self.isDue(weights, now: DemoSupport.now)
         // A stack, not a Group: the handlers below must live while there is no card to show.
         VStack(spacing: 0) {
             if isDue, !isTyping { card }
@@ -320,7 +332,7 @@ struct WeighInCard: View {
     }
 
     private func open() {
-        guard !isTyping, let last = weights.last?.kg else { return }
+        guard !isTyping, let last = weights.last?.value else { return }
         appState.openKeypad(KeypadSession(id: Self.keypadID, maxDigits: 5, closeTitle: "Plus tard",
                                           panel: { AnyView(WeighInPanel(digits: $0, last: last)) }, onChange: { _, _ in },
                                           onClose: { skippedDay = today }))
@@ -378,12 +390,17 @@ struct WeighInPanel: View {
         let context = modelContext
         context.insert(entry)
         ProgressWeightSync.syncProfileWeight(in: context)
+        appState.hasJustWeighedIn = true
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         appState.closeKeypad()
         withAnimation(.quick) {
             appState.undo = UndoNotice(text: "Pesée enregistrée · \(Formatters.number(kg, maxFractionDigits: 2)) kg") {
                 context.delete(entry)
                 ProgressWeightSync.syncProfileWeight(in: context)
+                Task {
+                    await HomeStore.shared.refresh().value
+                    appState.hasJustWeighedIn = false
+                }
             }
         }
     }

@@ -4,7 +4,7 @@ import SwiftUI
 // "Energy Balance"), next to the calorie ring page. Drawn with shapes, no Charts.
 
 /// Consumed totals and targets of one day of the current week.
-struct DashboardWeekDay: Identifiable {
+struct DashboardWeekDay: Identifiable, Equatable, Sendable {
     var date: Date
     var totals: NutrientValues
     var targets: DashboardTargets

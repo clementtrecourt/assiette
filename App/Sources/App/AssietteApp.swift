@@ -16,8 +16,9 @@ struct AssietteApp: App {
         Self.configureNavigationBarAppearance()
         if !Self.isRunningTests {
             Self.prewarmFoodDatabase()
-            // At once, beside the launch: Accueil finds its trends ready.
+            // At once, beside the launch: Accueil finds its numbers ready.
             CoachingStore.shared.refresh()
+            HomeStore.shared.start()
         }
     }
 

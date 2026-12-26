@@ -60,6 +60,8 @@ final class AppState {
     var sliding: SlideReadout?
     /// Last thing done in one tap from the main tabs, while it can still be undone.
     var undo: UndoNotice?
+    /// This morning's weight was typed on Accueil since the last launch or midnight.
+    var hasJustWeighedIn = false
     /// Backup file opened from another app, waiting to be read.
     var openedFile: URL?
     /// Planning tool shown full page (nil = none).
@@ -76,7 +78,10 @@ final class AppState {
     func rollOver(now: Date = .now, returnsToToday: Bool = false) {
         let day = now.startOfDay
         if returnsToToday || (day != today && selectedDay == today) { selectedDay = day }
-        if day != today { today = day }
+        if day != today {
+            today = day
+            hasJustWeighedIn = false
+        }
     }
 
     func openKeypad(_ session: KeypadSession) {

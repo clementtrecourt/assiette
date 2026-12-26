@@ -1,15 +1,21 @@
 import Foundation
 
-/// Everything Accueil shows, worked out once per change of the data. Swiping a page, typing on the
-/// keypad or playing the opening animation then only draws.
-struct DashboardDigest {
+/// Everything Accueil shows, worked out in the background after a save (`HomeStore`). Swiping a page,
+/// typing on the keypad or playing the opening animation then only draws.
+struct DashboardDigest: Equatable, Sendable {
     static let regularityDays = 30
 
     let today: Date
-    let profile: UserProfile?
     let snapshot: CoachingSnapshot
-    /// Latest weigh-ins, oldest first.
-    let weights: [WeightEntry]
+    /// Latest weigh-ins, oldest first, with their time.
+    let weights: [ProgressChartPoint]
+    let goalKind: WeightGoal?
+    let targetKg: Double?
+    let profileKg: Double?
+    /// Planned weekly change of the current goal (kg, positive).
+    let weeklyRateKg: Double
+    /// Something is logged for this morning.
+    let hasBreakfast: Bool
     let totals: NutrientValues
     let targets: DashboardTargets
     /// Foods logged today.
@@ -27,18 +33,18 @@ struct DashboardDigest {
     let loggedDays: [Bool]
     /// Calories of the days before today: they feed the engine, today's unfinished log does not.
     let pastKcal: Double
-    private let estimatedKcal: Int
+    /// Calorie target of each day of `snapshot` (the program in effect that day).
+    let dayTargets: [Date: Double]
+    /// Changes with what the engine reads, apart from the changes that ask for a refresh themselves
+    /// (weigh-ins, exceptions, backups).
+    let engineKey: String
 
-    private let history: TargetHistory
-    private let overrides: WeekdayCalorieTargets
-
-    @MainActor
-    init(today: Date, profile: UserProfile?, entries: [JournalEntry], weights: [WeightEntry], checkIns: [CoachingCheckIn],
-         overrides: WeekdayCalorieTargets, snapshot: CoachingSnapshot) {
-        let plan = PlanStore.shared.plan
+    /// On the thread of the objects given; keeps none of them.
+    init(today: Date, profile: UserProfile?, entries: [JournalEntry], weights: [ProgressChartPoint], checkIns: [CoachingCheckIn],
+         overrides: WeekdayCalorieTargets, plan: AssiettePlan, snapshot: CoachingSnapshot) {
         let monday = today.adding(days: -CoachingFormat.mondayIndex(of: today)).startOfDay
         var totals: [Date: NutrientValues] = [:]
-        var logged = Set<Date>(), past = 0.0, count = 0
+        var logged = Set<Date>(), past = 0.0, count = 0, breakfast = false
         // Entries share a few dozen days: the calendar is asked once for each.
         var starts: [Date: Date] = [:]
         for entry in entries {
@@ -48,15 +54,24 @@ struct DashboardDigest {
             logged.insert(day)
             if day >= monday { totals[day, default: NutrientValues()] += entry.nutrients }
             if day < today { past += entry.per100.calories * entry.grams / 100 }
-            if day == today { count += 1 }
+            if day == today {
+                count += 1
+                if entry.meal == .breakfast { breakfast = true }
+            }
         }
 
         self.today = today
-        self.profile = profile
         self.snapshot = snapshot
         self.weights = weights
-        self.overrides = overrides
-        history = TargetHistory(checkIns)
+        goalKind = profile?.goal
+        targetKg = profile?.targetWeightKg
+        profileKg = profile?.weightKg
+        if let profile, profile.goal != .maintain {
+            weeklyRateKg = CoachingService.weeklyKg(ratePercent: profile.effectiveRatePercent, weightKg: snapshot.trendKg ?? profile.weightKg)
+        } else {
+            weeklyRateKg = 0
+        }
+        hasBreakfast = breakfast
         self.totals = totals[today] ?? NutrientValues()
         targets = DashboardTargets(profile: profile, day: today, overrides: overrides)
         entryCount = count
@@ -73,32 +88,26 @@ struct DashboardDigest {
         weighedDays = DashboardData.presence(of: Set(weights.map { $0.date.startOfDay }), count: Self.regularityDays, today: today)
         loggedDays = DashboardData.presence(of: logged, count: Self.regularityDays, today: today)
         pastKcal = past
-        estimatedKcal = plan.specialDays.values.reduce(0, +)
+
+        let history = TargetHistory(checkIns), preferences = ProgramPreferences.current, usual = targets.calories
+        var dayTargets: [Date: Double] = [:]
+        for day in snapshot.days {
+            dayTargets[day.date] = profile.map { history.calories(on: day.date, profile: $0, preferences: preferences, overrides: overrides) } ?? usual
+        }
+        self.dayTargets = dayTargets
         // Reference: ~30 days, bars ~5 pt wide on a ~12 pt pitch.
         balance = DashboardInsights.balanceDays(snapshot: snapshot, from: today.adding(days: -29).startOfDay, today: today,
-                                                todayIntake: self.totals.calories,
-                                                target: Self.calorieTarget(profile, history, overrides))
-    }
+                                                todayIntake: self.totals.calories, target: { dayTargets[$0] ?? usual })
 
-    /// Calorie target of a past day: the check-in in effect that day when the targets changed
-    /// since, else today's program (weekly distribution applied).
-    var calorieTarget: (Date) -> Double { Self.calorieTarget(profile, history, overrides) }
-
-    private static func calorieTarget(_ profile: UserProfile?, _ history: TargetHistory,
-                                      _ overrides: WeekdayCalorieTargets) -> (Date) -> Double {
-        let preferences = ProgramPreferences.current
-        return { day in
-            profile.map { history.calories(on: day, profile: $0, preferences: preferences, overrides: overrides) }
-                ?? DashboardTargets(profile: nil, overrides: overrides).calories
-        }
-    }
-
-    /// Changes with what the engine reads, apart from the changes that ask for a refresh themselves
-    /// (weigh-ins, exceptions, imports).
-    var engineKey: String {
-        let past: [Double] = [today.timeIntervalSinceReferenceDate, pastKcal, Double(estimatedKcal), loggedDays.contains(true) ? 1 : 0]
-        let weighIns: [Double] = [weights.last?.kg ?? 0, Double(weights.count)]
+        let estimated = Double(plan.specialDays.values.reduce(0, +))
+        let journal: [Double] = [today.timeIntervalSinceReferenceDate, past, estimated, entries.isEmpty ? 0 : 1, Double(checkIns.count)]
+        let weighIns: [Double] = [weights.last?.value ?? 0, Double(weights.count)]
         let program: [Double] = [profile?.calorieTarget ?? 0, profile?.initialExpenditure ?? 0, profile?.expenditureAnchorKcal ?? 0]
-        return (past + weighIns + program).map { String($0) }.joined(separator: "|")
+        engineKey = (journal + weighIns + program).map { String($0) }.joined(separator: "|")
+    }
+
+    var calorieTarget: (Date) -> Double {
+        let known = dayTargets, usual = targets.calories
+        return { known[$0] ?? usual }
     }
 }

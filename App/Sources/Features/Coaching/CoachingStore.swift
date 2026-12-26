@@ -11,30 +11,17 @@ final class CoachingStore {
 
     private(set) var snapshot = CoachingSnapshot()
 
-    @ObservationIgnored private var loading: Task<CoachingSnapshot, Never>?
-    @ObservationIgnored private var requests = 0
-
-    /// Requests made while a load is running are answered by one more load at the end of it.
-    @discardableResult
-    func refresh() -> Task<CoachingSnapshot, Never> {
-        requests += 1
-        if let loading { return loading }
-        let request = requests, first = Self.load()
-        let task = Task {
-            var answered = request
-            var fresh = await first.value
-            while answered != requests {
-                answered = requests
-                fresh = await Self.load().value
-            }
+    @ObservationIgnored private lazy var load = LatestLoad<CoachingSnapshot>(
+        start: { Self.read() },
+        publish: { [unowned self] fresh in
             // Same results: the screens have nothing to draw again.
-            if fresh != snapshot { snapshot = fresh }
-            loading = nil
-            return fresh
-        }
-        loading = task
-        return task
-    }
+            guard fresh != snapshot else { return }
+            snapshot = fresh
+            HomeStore.shared.refresh()
+        })
+
+    @discardableResult
+    func refresh() -> Task<CoachingSnapshot, Never> { load.request() }
 
     /// The results with everything `context` knows, even what it has not saved yet: the background only
     /// reads what is in the store.
@@ -43,7 +30,7 @@ final class CoachingStore {
         return await refresh().value
     }
 
-    private static func load() -> Task<CoachingSnapshot, Never> {
+    private static func read() -> Task<CoachingSnapshot, Never> {
         Task.detached(priority: .userInitiated) {
             let context = ModelContext(AssietteStore.container)
             let profiles = FetchDescriptor<UserProfile>(sortBy: [SortDescriptor(\.createdAt)])

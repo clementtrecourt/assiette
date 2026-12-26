@@ -14,11 +14,15 @@ enum UsualBreakfast {
     }
 
     static func foods(from entries: [JournalEntry], today: Date = .now) -> [Food] {
+        foods(from: entries.map(LoggedFood.init), today: today)
+    }
+
+    static func foods(from history: [LoggedFood], today: Date = .now) -> [Food] {
         let today = today.startOfDay
-        let past = entries.filter { $0.day < today }.sorted { $0.createdAt < $1.createdAt }
+        let past = history.filter { $0.day < today }.sorted { $0.time < $1.time }
         let days = Dictionary(grouping: past) { $0.day.startOfDay }.sorted { $0.key < $1.key }
         let meals = days.map { _, entries in
-            entries.filter { $0.meal == .breakfast && $0.source != .quickAdd }
+            entries.filter { $0.meal == .breakfast && $0.item.source != .quickAdd }
                 .map { EngineHabits.Logged(key: $0.item.id, grams: $0.grams) }
         }
         let latest = Dictionary(past.map { ($0.item.id, $0.item) }) { _, new in new }
@@ -27,15 +31,16 @@ enum UsualBreakfast {
         }
     }
 
-    static func isPending(_ entries: [JournalEntry], now: Date = .now) -> Bool {
-        Meal.suggested(for: now) == .breakfast
-            && !entries.contains { $0.day.startOfDay == now.startOfDay && $0.meal == .breakfast }
+    static func isPending(isLogged: Bool, now: Date = .now) -> Bool {
+        Meal.suggested(for: now) == .breakfast && !isLogged
     }
 
     /// Same question, asked to the store itself rather than to what is on screen.
     static func isStillPending(in context: ModelContext, now: Date = DemoSupport.now) -> Bool {
         let today = now.startOfDay
-        return isPending((try? context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= today }))) ?? [], now: now)
+        let breakfast = Meal.breakfast.rawValue
+        let logged = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= today && $0.mealRaw == breakfast })
+        return isPending(isLogged: ((try? context.fetchCount(logged)) ?? 0) > 0, now: now)
     }
 
     /// Returns the ids of the new entries, for the undo.

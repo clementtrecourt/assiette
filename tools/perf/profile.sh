@@ -12,5 +12,10 @@ cat "$(xcrun simctl get_app_container "$sim" "$id" data)/Documents/bench.json"
 for gesture in digit journal search letters tabs; do
   pid=$(xcrun simctl launch --terminate-running-process "$sim" "$id" -bench "loop-$gesture" -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $NF}')
   sleep 7
-  sample "$pid" 6 1 -mayDie -file "$out/$gesture.txt" > /dev/null || echo "no profile for $gesture"
+  # `sample` now and then comes back with nothing.
+  for _ in 1 2 3; do
+    sample "$pid" 5 1 -mayDie -file "$out/$gesture.txt" > /dev/null || true
+    if grep -q "Thread_" "$out/$gesture.txt"; then break; fi
+    echo "empty profile for $gesture"
+  done
 done

@@ -47,11 +47,11 @@ final class InlineLoggingTests: XCTestCase {
     func testWeighInIsOnlyAskedInTheMorningToRegularUsers() throws {
         let day = try XCTUnwrap(EngineDayKey.date("2030-01-10"))
         let morning = day.addingTimeInterval(7.5 * 3600)
-        let past = (1...3).map { WeightEntry(date: day.adding(days: -$0).addingTimeInterval(7 * 3600), kg: 72) }
+        let past = (1...3).map { ProgressChartPoint(date: day.adding(days: -$0).addingTimeInterval(7 * 3600), value: 72) }
         XCTAssertTrue(WeighInCard.isDue(past, now: morning))
         XCTAssertFalse(WeighInCard.isDue(past, now: day.addingTimeInterval(15 * 3600)))
         XCTAssertFalse(WeighInCard.isDue(Array(past.prefix(2)), now: morning))
-        XCTAssertFalse(WeighInCard.isDue(past + [WeightEntry(date: morning, kg: 72)], now: morning))
+        XCTAssertFalse(WeighInCard.isDue(past + [ProgressChartPoint(date: morning, value: 72)], now: morning))
     }
 
     func testBreakfastUndoIdsMatchTheEntries() throws {

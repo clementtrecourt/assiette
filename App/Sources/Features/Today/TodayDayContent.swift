@@ -274,7 +274,7 @@ struct TodayDayContent: View {
         .task {
             await trackCurrentHour()
         }
-        .task(id: "\(day.timeIntervalSince1970)|\(nowHour)|\(hideSuggestions)|\(scenePhase == .active)") {
+        .task(id: "\(day.timeIntervalSince1970)|\(nowHour)|\(hideSuggestions)|\(scenePhase == .active)|\(HomeStore.shared.isReady)") {
             refreshGhosts()
         }
         .task {
@@ -412,8 +412,7 @@ struct TodayDayContent: View {
     private func refreshGhosts() {
         guard isToday, !hideSuggestions else { ghosts = []; return }
         let start = day.adding(days: -30)
-        let past = (try? modelContext.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start }))) ?? []
-        ghosts = TodayGhost.make(from: past, now: .now)
+        ghosts = TodayGhost.make(from: HomeStore.shared.history.filter { $0.day >= start }, now: .now)
     }
 
     /// A ghost leaves once its food is in the journal around its hour.

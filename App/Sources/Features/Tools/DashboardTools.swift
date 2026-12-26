@@ -1,17 +1,9 @@
-import SwiftData
 import SwiftUI
 
 /// "Outils" grid of Accueil.
 struct DashboardTools: View {
     @Environment(AppState.self) private var appState
-    @Query private var unnamed: [JournalEntry]
-
-    init() {
-        let start = Date.now.startOfDay.adding(days: -60)
-        let quick = FoodSource.quickAdd.rawValue
-        let name = NamingView.unnamed
-        _unnamed = Query(filter: #Predicate<JournalEntry> { $0.day >= start && $0.sourceRaw == quick && $0.name == name })
-    }
+    @State private var home = HomeStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -28,8 +20,8 @@ struct DashboardTools: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                             Spacer(minLength: 0)
-                            if tool == .naming, !unnamed.isEmpty {
-                                Text("\(unnamed.count)")
+                            if tool == .naming, home.unnamedCount > 0 {
+                                Text("\(home.unnamedCount)")
                                     .font(Theme.font(12, .bold, relativeTo: .caption)).monospacedDigit()
                                     .foregroundStyle(Theme.onAccent)
                                     .padding(.horizontal, 7).padding(.vertical, 2)

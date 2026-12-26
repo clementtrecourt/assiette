@@ -50,6 +50,7 @@ enum HealthImport {
             UserDefaults.standard.set(data, forKey: weightAnchorKey)
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncKey)
+        CoachingStore.shared.refresh()
         // Recovery is extra context for the server: a failure there must not stop the weigh-ins.
         let recovery = try? await HealthRecovery.sync(store: store)
         return Summary(newWeights: weights.added, nutritionDays: days, recoveryDays: recovery)

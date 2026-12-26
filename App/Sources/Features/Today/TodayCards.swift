@@ -465,7 +465,11 @@ struct TodayGhost: Identifiable, Equatable {
     var id: String { "\(hour)-\(item.id)" }
 
     static func make(from entries: [JournalEntry], now: Date) -> [TodayGhost] {
-        let foods = FoodHistory(entries)
+        make(from: entries.map(LoggedFood.init), now: now)
+    }
+
+    static func make(from history: [LoggedFood], now: Date) -> [TodayGhost] {
+        let foods = FoodHistory(history)
         return EngineSuggestions.ghosts(foods.logs, now: now).compactMap { ghost in
             guard let item = foods.item(ghost.key), let grams = foods.quantities(ghost.key).first else { return nil }
             return TodayGhost(item: item, grams: grams, quantities: foods.quantities(ghost.key), hour: ghost.hour)

@@ -1,21 +1,20 @@
 import Foundation
 
 /// What the journal says about each food: when, how much, and how it was last logged.
-struct FoodHistory {
+struct FoodHistory: Sendable {
     let logs: [EngineSuggestions.Log]
-    private let latest: [String: JournalEntry]
+    private let latest: [String: FoodItem]
 
     /// Quick adds are left out: they are whole meals without a weight.
-    init(_ entries: [JournalEntry]) {
-        let foods = entries.filter { $0.sourceRaw != FoodSource.quickAdd.rawValue }.sorted { $0.createdAt < $1.createdAt }
-        logs = foods.map { .init(key: Self.key($0), time: $0.createdAt, grams: $0.grams) }
-        latest = Dictionary(foods.map { (Self.key($0), $0) }) { _, new in new }
+    init(_ history: [LoggedFood]) {
+        let foods = history.filter { $0.item.source != .quickAdd }.sorted { $0.time < $1.time }
+        logs = foods.map { .init(key: $0.item.id, time: $0.time, grams: $0.grams) }
+        latest = Dictionary(foods.map { ($0.item.id, $0.item) }) { _, new in new }
     }
 
-    /// Same value as `entry.item.id`, without decoding the entry.
-    static func key(_ entry: JournalEntry) -> String { "\(entry.sourceRaw):\(entry.ref ?? entry.name)" }
+    init(_ entries: [JournalEntry]) { self.init(entries.map(LoggedFood.init)) }
 
-    func item(_ key: String) -> FoodItem? { latest[key]?.item }
+    func item(_ key: String) -> FoodItem? { latest[key] }
 
     func quantities(_ key: String) -> [Double] { EngineSuggestions.quantities(logs, of: key) }
 }

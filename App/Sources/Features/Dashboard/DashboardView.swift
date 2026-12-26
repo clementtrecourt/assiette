@@ -11,7 +11,7 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            DashboardContent(today: appState.today)
+            DashboardContent()
                 .id(appState.today)
                 .navigationTitle("Accueil")
                 .toolbar(.hidden, for: .navigationBar)
@@ -29,45 +29,21 @@ struct DashboardView: View {
     }
 }
 
-/// Queries of `today`, summed up in one `DashboardDigest`. The journal query is built in `init` so only
-/// the last 30 days are fetched (today's totals + the regularity grid).
 private struct DashboardContent: View {
-    let today: Date
-
-    @Query private var profiles: [UserProfile]
-    @Query private var recentEntries: [JournalEntry]
-    @Query(DashboardContent.latestWeights) private var weights: [WeightEntry]
-    @Query(sort: \CoachingCheckIn.date) private var checkIns: [CoachingCheckIn]
-    @Environment(\.weekdayCalorieTargets) private var overrides
-    @AppStorage(HealthImport.lastSyncKey) private var healthSync = 0.0
-    @State private var coaching = CoachingStore.shared
-
-    /// Enough for the 30-day grid with two weigh-ins a day; the engine reads the whole history.
-    private static var latestWeights: FetchDescriptor<WeightEntry> {
-        var descriptor = FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\WeightEntry.date, order: .reverse)])
-        descriptor.fetchLimit = 60
-        return descriptor
-    }
-
-    init(today: Date) {
-        self.today = today
-        let start = today.adding(days: -(DashboardDigest.regularityDays - 1)).startOfDay
-        _recentEntries = Query(filter: #Predicate<JournalEntry> { entry in
-            entry.day >= start
-        })
-    }
+    @State private var home = HomeStore.shared
 
     var body: some View {
-        let digest = DashboardDigest(today: today, profile: profiles.first, entries: recentEntries, weights: weights.reversed(),
-                                     checkIns: checkIns, overrides: overrides, snapshot: coaching.snapshot)
-        DashboardPage(digest: digest, entries: recentEntries)
-            .task(id: "\(digest.engineKey)|\(checkIns.count)|\(healthSync)") { coaching.refresh() }
+        if let digest = home.digest {
+            DashboardPage(digest: digest)
+        } else {
+            // The first read ends about when the launch does.
+            Theme.background.ignoresSafeArea()
+        }
     }
 }
 
 private struct DashboardPage: View {
     let digest: DashboardDigest
-    let entries: [JournalEntry]
 
     @Environment(AppState.self) private var appState
     @AppStorage("dashboard.showRemaining") private var showRemaining = true
@@ -84,9 +60,8 @@ private struct DashboardPage: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var today: Date { digest.today }
-    private var profile: UserProfile? { digest.profile }
     private var snapshot: CoachingSnapshot { digest.snapshot }
-    private var weights: [WeightEntry] { digest.weights }
+    private var weights: [ProgressChartPoint] { digest.weights }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -158,7 +133,7 @@ private struct DashboardPage: View {
                     .frame(maxWidth: .infinity)
                     // MF: dots 17-18 pt under the raised panel.
                     .padding(.top, 18)
-                DashboardLogger(entries: entries, weights: weights, pastKcal: digest.pastKcal,
+                DashboardLogger(digest: digest,
                                 left: digest.targets.calories - max(digest.totals.calories, digest.specialKcal ?? 0))
                     .padding(.top, 16)
                 // Below the first screen: built when scrolled to. The foods above stay out of it, they
@@ -187,7 +162,7 @@ private struct DashboardPage: View {
                 .onAppear { returningFromDetail = true }
         }
         .sheet(isPresented: $showingAddWeight) {
-            ProgressAddWeightSheet(initialKg: weights.last?.kg ?? profile?.weightKg)
+            ProgressAddWeightSheet(initialKg: weights.last?.value ?? digest.profileKg)
         }
         .onAppear {
             if returningFromDetail {
@@ -330,7 +305,7 @@ private struct DashboardPage: View {
         if let goal {
             let days = max(InsightCalendar.days(from: goal.startDate, to: today), 0)
             subtitle = days == 0 ? "aujourd'hui" : (days == 1 ? "dernier jour" : "\(days) derniers jours")
-        } else if profile?.goal == .maintain {
+        } else if digest.goalKind == .maintain {
             subtitle = "maintien"
         } else {
             subtitle = "aucun poids visé"
@@ -368,7 +343,7 @@ private struct DashboardPage: View {
     // MARK: Mesures
 
     private var measuresSection: some View {
-        let lastWeighIns = weights.suffix(7).map(\.kg)
+        let lastWeighIns = weights.suffix(7).map(\.value)
         let latest = weights.last
         return VStack(alignment: .leading, spacing: 12) {
             DashboardSectionHeader(title: "Mesures") {
@@ -381,7 +356,7 @@ private struct DashboardPage: View {
                 NavigationLink(value: DashboardRoute.weights) {
                     DashboardCard(title: "Pesées",
                                   subtitle: weights.count >= 7 ? "7 dernières" : (weights.isEmpty ? "aucune pesée" : "dernières pesées"),
-                                  value: latest.map { Formatters.number($0.kg, maxFractionDigits: 1) } ?? "–",
+                                  value: latest.map { Formatters.number($0.value, maxFractionDigits: 1) } ?? "–",
                                   unit: latest == nil ? "" : "kg") {
                         DashboardSparkline(values: lastWeighIns, color: Theme.weight, style: .dots, minimumSpan: 0.6)
                     }
@@ -445,10 +420,10 @@ private struct DashboardPage: View {
         case .expenditure:
             DashboardExpenditureDetail(snapshot: snapshot, today: today)
         case .weightTrend:
-            DashboardWeightTrendDetail(snapshot: snapshot, targetKg: profile?.targetWeightKg, today: today)
+            DashboardWeightTrendDetail(snapshot: snapshot, targetKg: digest.targetKg, today: today)
         case .goal:
-            DashboardGoalDetail(progress: digest.goal, snapshot: snapshot, latestKg: weights.last?.kg,
-                                goal: profile?.goal ?? .maintain, weeklyRateKg: weeklyRateKg, today: today)
+            DashboardGoalDetail(progress: digest.goal, snapshot: snapshot, latestKg: weights.last?.value,
+                                goal: digest.goalKind ?? .maintain, weeklyRateKg: digest.weeklyRateKg, today: today)
         case .energyBalance:
             DashboardEnergyBalanceDetail(snapshot: snapshot, todayIntake: digest.totals.calories, today: today,
                                          target: digest.calorieTarget)
@@ -457,13 +432,6 @@ private struct DashboardPage: View {
         case .weights:
             ProgressWeightHistoryView()
         }
-    }
-
-    /// Planned weekly change of the current goal (kg, positive).
-    private var weeklyRateKg: Double {
-        guard let profile, profile.goal != .maintain else { return 0 }
-        return CoachingService.weeklyKg(ratePercent: profile.effectiveRatePercent,
-                                        weightKg: snapshot.trendKg ?? profile.weightKg)
     }
 
     /// Empties the ring and the trend lines at once, then lets them fill 0.27 s later

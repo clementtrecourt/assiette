@@ -6,7 +6,7 @@ enum DashboardRoute: Hashable {
 }
 
 /// Daily targets read from the profile (UserProfile defaults when there is no profile yet).
-struct DashboardTargets {
+struct DashboardTargets: Equatable, Sendable {
     var calories: Double = 2000
     var carbs: Double = 220
     var protein: Double = 120
@@ -70,7 +70,7 @@ enum DashboardFormat {
 }
 
 /// Progress toward the goal weight, measured on the trend weight.
-struct DashboardGoalProgress {
+struct DashboardGoalProgress: Equatable, Sendable {
     var startDate: Date
     var startKg: Double
     var currentKg: Double

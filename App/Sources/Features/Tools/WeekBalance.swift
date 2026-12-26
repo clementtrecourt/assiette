@@ -3,8 +3,10 @@ import SwiftUI
 
 /// Weekly calorie balance (`EngineWeekCarry`): 200 kcal left on Monday are added to Tuesday's
 /// target, 200 too many are taken off, until Sunday.
-@MainActor
 enum WeekBalance {
+    /// Days shown with their balance; the journal is rarely opened further back.
+    private static let historyDays = 35
+
     struct Day: Identifiable {
         var date: Date
         var base: Double
@@ -24,7 +26,7 @@ enum WeekBalance {
     static func week(of day: Date, eaten: [Date: Double], profile: UserProfile,
                      targets: WeekdayCalorieTargets, history: TargetHistory, special: [String: Int]? = nil,
                      today: Date = .now) -> [Day] {
-        let special = special ?? PlanStore.shared.plan.specialDays
+        let special = special ?? AssiettePlan.stored().specialDays
         var planned = targets
         planned.carry = [:]
         let preferences = ProgramPreferences.current
@@ -47,20 +49,32 @@ enum WeekBalance {
     static func eaten(_ entries: [JournalEntry]) -> [Date: Double] {
         entries.reduce(into: [:]) { $0[$1.day.startOfDay, default: 0] += $1.per100.calories * $1.grams / 100 }
     }
+
+    /// Balance of the last weeks, per day (start of day), without the days that have none.
+    static func carry(entries: [JournalEntry], checkIns: [CoachingCheckIn], profile: UserProfile?, targets: WeekdayCalorieTargets,
+                      plan: AssiettePlan, today: Date) -> [Date: Double] {
+        guard plan.carryEnabled, let profile, let since = plan.carrySince.flatMap({ EngineDayKey.date($0) }) else { return [:] }
+        let eaten = Self.eaten(entries), history = TargetHistory(checkIns)
+        var monday = max(Self.monday(of: since), Self.monday(of: today.adding(days: -historyDays)))
+        var carry: [Date: Double] = [:]
+        while monday <= today {
+            for day in week(of: monday, eaten: eaten, profile: profile, targets: targets, history: history,
+                            special: plan.specialDays, today: today) where day.result.carry != 0 {
+                carry[day.date] = day.result.carry
+            }
+            monday = monday.adding(days: 7).startOfDay
+        }
+        return carry
+    }
 }
 
 /// Gives every screen below it the targets of the day: weekday targets, dated targets and balance.
 struct WeekBalanceModifier: ViewModifier {
-    /// Days shown with their balance; the journal is rarely opened further back.
-    private static let historyDays = 35
-
     @AppStorage(WeekdayCalorieTargets.storageKey) private var weekdayData: Data?
     @AppStorage(ProgramPreferences.storageKey) private var preferences: Data?
+    @AppStorage(CoachingSettings.collaborativeKey) private var collaborative = false
     @Environment(AppState.self) private var appState
-    @Query private var entries: [JournalEntry]
-    @Query private var checkIns: [CoachingCheckIn]
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-
+    @State private var home = HomeStore.shared
     @State private var last = Last()
 
     /// Targets given last: food logged today changes none of them, and the screens then have nothing
@@ -74,33 +88,21 @@ struct WeekBalanceModifier: ViewModifier {
         }
     }
 
-    init() {
-        let start = Date.now.startOfDay.adding(days: -Self.historyDays - 7)
-        _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
-    }
-
     func body(content: Content) -> some View {
         content
             .environment(\.weekdayCalorieTargets, last.updated(targets))
+            // Settings live outside the store: a save does not tell about them.
+            .onChange(of: weekdayData) { _, _ in home.refresh() }
+            .onChange(of: preferences) { _, _ in home.refresh() }
+            .onChange(of: collaborative) { _, _ in home.refresh() }
+            .onChange(of: PlanStore.shared.plan) { _, _ in home.refresh() }
+            .onChange(of: appState.today) { _, _ in home.refresh() }
     }
 
     private var targets: WeekdayCalorieTargets {
         let plan = PlanStore.shared.plan
         var targets = WeekdayCalorieTargets(data: weekdayData, plan: plan)
-        guard plan.carryEnabled, let profile = profiles.first,
-              let since = plan.carrySince.flatMap({ EngineDayKey.date($0) }) else { return targets }
-        let eaten = WeekBalance.eaten(entries)
-        let today = appState.today, history = TargetHistory(checkIns)
-        var monday = max(WeekBalance.monday(of: since), WeekBalance.monday(of: today.adding(days: -Self.historyDays)))
-        var carry: [Date: Double] = [:]
-        while monday <= today {
-            for day in WeekBalance.week(of: monday, eaten: eaten, profile: profile, targets: targets,
-                                            history: history, today: today) where day.result.carry != 0 {
-                carry[day.date] = day.result.carry
-            }
-            monday = monday.adding(days: 7).startOfDay
-        }
-        targets.carry = carry
+        if plan.carryEnabled { targets.carry = home.carry }
         return targets
     }
 }

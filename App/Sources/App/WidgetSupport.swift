@@ -46,32 +46,22 @@ struct WidgetFeedModifier: ViewModifier {
 }
 
 private struct WidgetFeedUpdater: View {
-    @Environment(\.weekdayCalorieTargets) private var overrides
-    @Query private var entries: [JournalEntry]
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-
-    init() {
-        let start = Date.now.startOfDay.adding(days: -30)
-        _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
-    }
+    @Environment(\.modelContext) private var context
+    @State private var home = HomeStore.shared
 
     /// Changes with the journal, the targets and the day.
     private var signature: String {
-        let target = profiles.first?.targets(on: .now, overrides: overrides)
-        let macros = ([.calories] + Theme.macroOrder).map { String(target?.value($0) ?? 0) }.joined(separator: ",")
-        let today = Date.now.startOfDay
-        let eaten = entries.filter { $0.day >= today }.reduce(0) { $0 + $1.per100.calories * $1.grams }
-        return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(eaten)|\(macros)|\(EngineDayKey.string(.now))"
+        guard let digest = home.digest else { return "" }
+        let numbers = ([NutrientKey.calories] + Theme.macroOrder).flatMap { [digest.targets.value(for: $0), digest.totals.value($0)] }
+        return "\(digest.today)|\(digest.pastKcal)|\(home.history.count)|\(numbers)"
     }
 
     var body: some View {
         Color.clear.task(id: signature) {
             // Digits typed one after the other make one update.
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, let profile = profiles.first else { return }
-            let feed = await WidgetFeedBuilder.make(profile: profile, entries: entries, overrides: overrides)
-            guard !Task.isCancelled, feed != WidgetFeed.read(), feed.write() else { return }
-            WidgetCenter.shared.reloadAllTimelines()
+            guard !Task.isCancelled, home.digest != nil else { return }
+            await WidgetFeedBuilder.refresh(context)
         }
     }
 }

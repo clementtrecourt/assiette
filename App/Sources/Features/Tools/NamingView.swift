@@ -5,7 +5,7 @@ import UIKit
 /// Unnamed quick adds, grouped when identical. Naming one renames its entries and keeps the meal
 /// as a food, so the search finds it again.
 struct NamingView: View {
-    static let unnamed = "Ajout rapide"
+    nonisolated static let unnamed = "Ajout rapide"
 
     private struct Group: Identifiable {
         var id: String

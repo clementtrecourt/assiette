@@ -195,7 +195,7 @@ struct InsightChange: Identifiable {
 }
 
 /// Bars of the energy balance chart (intake vs expenditure or vs calorie target).
-struct InsightBalanceDay: Identifiable, Hashable {
+struct InsightBalanceDay: Identifiable, Hashable, Sendable {
     var date: Date
     /// Logged intake; nil when nothing was logged.
     var intake: Double?
