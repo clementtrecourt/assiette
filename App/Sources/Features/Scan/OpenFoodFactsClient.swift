@@ -29,6 +29,12 @@ struct OpenFoodFactsClient {
         return URLSession(configuration: config)
     }()
 
+    private static let cache: NSCache<NSString, CachedProduct> = {
+        let cache = NSCache<NSString, CachedProduct>()
+        cache.countLimit = 200
+        return cache
+    }()
+
     /// Fetches a product from Open Food Facts. Returns nil when the product is unknown
     /// (HTTP 404 or `status` 0). Throws on network errors / unexpected HTTP status.
     static func product(barcode: String) async throws -> FoodItem? {
@@ -37,6 +43,9 @@ struct OpenFoodFactsClient {
               let url = URL(string: "https://world.openfoodfacts.org/api/v2/product/\(digits).json?fields=\(fields)")
         else { throw ClientError.invalidBarcode }
 
+        let key = digits as NSString
+        if let cached = cache.object(forKey: key) { return cached.item }
+
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpMethod = "GET"
         request.setValue("Assiette-iOS/0.1", forHTTPHeaderField: "User-Agent")
@@ -44,9 +53,19 @@ struct OpenFoodFactsClient {
 
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-        if status == 404 { return nil }
+        if status == 404 {
+            cache.setObject(CachedProduct(nil), forKey: key)
+            return nil
+        }
         guard (200..<300).contains(status) else { throw ClientError.badStatus(status) }
-        return map(json: data, barcode: digits)
+        let item = map(json: data, barcode: digits)
+        cache.setObject(CachedProduct(item), forKey: key)
+        return item
+    }
+
+    private final class CachedProduct {
+        let item: FoodItem?
+        init(_ item: FoodItem?) { self.item = item }
     }
 
     /// Pure mapping of an OFF API v2 product JSON payload to a `FoodItem`.

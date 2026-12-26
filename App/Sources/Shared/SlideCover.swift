@@ -19,11 +19,11 @@ extension View {
 }
 
 enum SlideCoverMotion {
-    static let enterDuration = 0.26
-    /// Wait before the slide starts (about one frame, see `SlideCoverHost`).
-    static let startDelay = 0.02
+    static let enterDuration = 0.21
+    /// Wait before the slide starts (one frame at 60 Hz, see `SlideCoverHost`).
+    static let startDelay = 0.016
     static let enter = Animation.spring(duration: enterDuration, bounce: 0)
-    static let exitDuration = 0.2
+    static let exitDuration = 0.16
     /// Leaves fast from the start (an ease-out page that lingers feels slow).
     static let exit = Animation.timingCurve(0.3, 0, 0.6, 1, duration: exitDuration)
 
@@ -36,13 +36,13 @@ enum SlideCoverMotion {
     /// the completion can be skipped (e.g. when the keyboard moves during the slide), which
     /// left an invisible cover on screen swallowing every touch.
     static func afterExit(_ body: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + exitDuration + 0.02, execute: body)
+        DispatchQueue.main.asyncAfter(deadline: .now() + exitDuration + 0.015, execute: body)
     }
 
     /// Waits until the page presented by `cover` has finished sliding in (at least `minimum`
     /// seconds). Fields focused on appear wait for it: bringing the keyboard up mid-slide (its
     /// first appearance blocks the main thread) makes the slide stutter.
-    static func untilSettled(_ cover: SlideCoverState?, minimum: Double = 0.05) async {
+    static func untilSettled(_ cover: SlideCoverState?, minimum: Double = 0.016) async {
         let wait = max(minimum, cover?.settledAt.timeIntervalSinceNow ?? 0)
         try? await Task.sleep(for: .seconds(wait))
     }
@@ -68,7 +68,7 @@ final class SlideCoverState: ObservableObject {
         isVisible = false
         isHiding = false
         // One frame for the first render, then the slide.
-        settledAt = .now + SlideCoverMotion.startDelay + SlideCoverMotion.enterDuration + 0.03
+        settledAt = .now + SlideCoverMotion.startDelay + SlideCoverMotion.enterDuration + 0.01
     }
 }
 

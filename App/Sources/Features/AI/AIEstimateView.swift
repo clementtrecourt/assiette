@@ -306,8 +306,12 @@ struct AIEstimateView: View {
             withAnimation(.snappy(duration: 0.2)) { mode = value }
             if value == .describe {
                 Task {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    if photos.isEmpty { noteFocused = true }
+                    try? await Task.sleep(for: .milliseconds(50))
+                    await openKeyboard {
+                        if photos.isEmpty { noteFocused = true }
+                    } isUp: {
+                        noteFocused || !photos.isEmpty || mode != .describe
+                    }
                 }
             } else {
                 noteFocused = false

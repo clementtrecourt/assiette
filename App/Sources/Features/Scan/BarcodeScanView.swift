@@ -24,7 +24,7 @@ struct BarcodeScanView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var cameraState: ScanCameraState = .checking
+    @State private var cameraState: ScanCameraState
     @State private var scannerAppeared = false
     @State private var mode: ScanMode = .barcode
     @State private var phase: ScanPhase = .scanning
@@ -33,7 +33,7 @@ struct BarcodeScanView: View {
     @State private var labelTask: Task<Void, Never>?
     @State private var detectionCount = 0
     @State private var captureHandle = ScanCaptureHandle()
-    @State private var torchAvailable = false
+    @State private var torchAvailable: Bool
     @State private var torchOn = false
 
     @State private var showManualEntry = false
@@ -47,6 +47,8 @@ struct BarcodeScanView: View {
     /// Last product handled. It is often still in front of the camera: reading it again must not
     /// log it twice, nor log again what was just undone.
     @State private var handledCode: String?
+    /// Decoded snapshot of the last scanned product (cached so body never runs JSONDecoder).
+    @State private var cachedLastProduct: ScanLastProduct?
 
     /// Last product found by a scan (JSON snapshot, so it works offline) and when.
     @AppStorage("scan.lastProduct") private var lastProductData = Data()
@@ -56,6 +58,16 @@ struct BarcodeScanView: View {
         self.context = context
         self.onLogged = onLogged
         self.embedded = embedded
+        // Skip the checking spinner and async hop when camera permission is already granted.
+        if DataScannerViewController.isSupported,
+           AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
+           DataScannerViewController.isAvailable {
+            _cameraState = State(initialValue: .ready)
+            _torchAvailable = State(initialValue: ScanTorch.isAvailable)
+        } else {
+            _cameraState = State(initialValue: .checking)
+            _torchAvailable = State(initialValue: false)
+        }
     }
 
     var body: some View {
@@ -112,8 +124,13 @@ struct BarcodeScanView: View {
         .slideCover(item: $editorRequest, onDismiss: refreshAfterEditor) { request in
             CustomFoodEditor(food: nil, prefill: request.prefill, barcode: request.barcode)
         }
+        .onAppear {
+            if cachedLastProduct == nil, !lastProductData.isEmpty {
+                cachedLastProduct = try? JSONDecoder().decode(ScanLastProduct.self, from: lastProductData)
+            }
+        }
         .task {
-            await evaluateCamera()
+            if cameraState != .ready { await evaluateCamera() }
         }
         .onChange(of: scenePhase) { _, newValue in
             if newValue == .active {
@@ -571,7 +588,8 @@ struct BarcodeScanView: View {
     private func customFood(matching code: String) -> CustomFood? {
         let key = Self.normalizedBarcode(code)
         guard !key.isEmpty else { return nil }
-        let foods = (try? modelContext.fetch(FetchDescriptor<CustomFood>())) ?? []
+        let descriptor = FetchDescriptor<CustomFood>(predicate: #Predicate { $0.ean != nil })
+        let foods = (try? modelContext.fetch(descriptor)) ?? []
         return foods.first { food in
             guard let ean = food.ean else { return false }
             return Self.normalizedBarcode(ean) == key
@@ -610,13 +628,12 @@ struct BarcodeScanView: View {
 
     // MARK: - Last scan
 
-    private var lastProduct: ScanLastProduct? {
-        guard !lastProductData.isEmpty else { return nil }
-        return try? JSONDecoder().decode(ScanLastProduct.self, from: lastProductData)
-    }
+    private var lastProduct: ScanLastProduct? { cachedLastProduct }
 
     private func rememberLast(_ item: FoodItem, code: String) {
-        guard let data = try? JSONEncoder().encode(ScanLastProduct(item: item, code: code)) else { return }
+        let product = ScanLastProduct(item: item, code: code)
+        cachedLastProduct = product
+        guard let data = try? JSONEncoder().encode(product) else { return }
         lastProductData = data
         lastProductDate = Date.now.timeIntervalSince1970
     }
@@ -854,7 +871,7 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
         case .barcode:
             scanner = DataScannerViewController(
                 recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
-                qualityLevel: .balanced,
+                qualityLevel: .fast,
                 recognizesMultipleItems: false,
                 isHighFrameRateTrackingEnabled: false,
                 isPinchToZoomEnabled: true,
@@ -886,13 +903,21 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
 
         if isActive {
             guard !scanner.isScanning else { return }
-            // Start on the next main-actor turn, once the view is in the window.
-            Task { @MainActor in
-                guard coordinator.wantsScanning, !scanner.isScanning else { return }
+            if scanner.view.window != nil {
                 do {
                     try scanner.startScanning()
                 } catch {
                     coordinator.onUnavailable()
+                }
+            } else {
+                // Start on the next main-actor turn, once the view is in the window.
+                Task { @MainActor in
+                    guard coordinator.wantsScanning, !scanner.isScanning else { return }
+                    do {
+                        try scanner.startScanning()
+                    } catch {
+                        coordinator.onUnavailable()
+                    }
                 }
             }
         } else if scanner.isScanning {
