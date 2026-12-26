@@ -31,6 +31,8 @@ final class FoodDatabase: @unchecked Sendable {
     /// SELECT list shared by every query. Databases built before the `icon` / `fluent`
     /// columns existed get `NULL` instead, so the layout (and `readFood`) never changes.
     private let selectColumns: String
+    /// `f.icon, f.fluent` (or `NULL` on older databases) for lightweight icon lookups.
+    private let iconColumns: String
     /// `f.name_en, f.staple` (dataset name and staple rank of the foods renamed in French),
     /// or `NULL, 0` on databases built before those columns existed.
     private let stapleColumns: String
@@ -49,6 +51,7 @@ final class FoodDatabase: @unchecked Sendable {
         guard let url else {
             openError = "Base d'aliments introuvable dans l'application."
             selectColumns = Self.baseColumns + ", NULL, NULL"
+            iconColumns = "NULL, NULL"
             stapleColumns = "NULL, 0"
             hasSplitFTS = false
             return
@@ -81,8 +84,8 @@ final class FoodDatabase: @unchecked Sendable {
             openError = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "sqlite open failed"
             sqlite3_close(handle)
         }
-        selectColumns = Self.baseColumns + (hasIcon ? ", f.icon" : ", NULL")
-            + (hasFluent ? ", f.fluent" : ", NULL")
+        iconColumns = (hasIcon ? "f.icon" : "NULL") + ", " + (hasFluent ? "f.fluent" : "NULL")
+        selectColumns = Self.baseColumns + ", " + iconColumns
         stapleColumns = hasStaple ? "f.name_en, f.staple" : "NULL, 0"
         hasSplitFTS = splitFTS
     }
@@ -323,13 +326,62 @@ final class FoodDatabase: @unchecked Sendable {
 
     /// Illustration basename of a food (see `FoodIconView`), nil when none / unknown id.
     func iconName(forFoodId id: Int64) -> String? {
-        food(id: id)?.icon
+        iconNames(forFoodId: id).icon
     }
 
     /// Both icon sources of a food: bundled Fluent Emoji name and OpenNutrition illustration.
     func iconNames(forFoodId id: Int64) -> FoodIconNames {
-        let food = food(id: id)
-        return FoodIconNames(fluent: food?.fluent, icon: food?.icon)
+        if let cached = foodCache.object(forKey: NSNumber(value: id)) {
+            return FoodIconNames(fluent: cached.food?.fluent, icon: cached.food?.icon)
+        }
+        guard let row = try? lookupQuery("SELECT \(iconColumns) FROM food f WHERE f.id = ? LIMIT 1",
+                                         bind: [.int(id)], { stmt -> FoodIconNames in
+            let icon = sqlite3_column_type(stmt, 0) != SQLITE_NULL
+                ? sqlite3_column_text(stmt, 0).map { String(cString: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+                : nil
+            let fluent = sqlite3_column_type(stmt, 1) != SQLITE_NULL
+                ? sqlite3_column_text(stmt, 1).map { String(cString: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+                : nil
+            return FoodIconNames(fluent: fluent, icon: icon)
+        }).first else {
+            return FoodIconNames(fluent: nil, icon: nil)
+        }
+        return row
+    }
+
+    /// Batch icon lookup for many food IDs in one lightweight 3-column query.
+    func iconNames(forFoodIds ids: [Int64]) -> [Int64: FoodIconNames] {
+        var result: [Int64: FoodIconNames] = [:]
+        result.reserveCapacity(ids.count)
+        var missing: [Int64] = []
+        missing.reserveCapacity(ids.count)
+        for id in ids where result[id] == nil {
+            if let cached = foodCache.object(forKey: NSNumber(value: id)) {
+                result[id] = FoodIconNames(fluent: cached.food?.fluent, icon: cached.food?.icon)
+            } else {
+                missing.append(id)
+            }
+        }
+        guard !missing.isEmpty else { return result }
+        let list = missing.map(String.init).joined(separator: ",")
+        let rows = (try? lookupQuery("SELECT f.id, \(iconColumns) FROM food f WHERE f.id IN (\(list))",
+                                     bind: [], { stmt -> (Int64, FoodIconNames) in
+            let id = sqlite3_column_int64(stmt, 0)
+            let icon = sqlite3_column_type(stmt, 1) != SQLITE_NULL
+                ? sqlite3_column_text(stmt, 1).map { String(cString: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+                : nil
+            let fluent = sqlite3_column_type(stmt, 2) != SQLITE_NULL
+                ? sqlite3_column_text(stmt, 2).map { String(cString: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+                : nil
+            return (id, FoodIconNames(fluent: fluent, icon: icon))
+        })) ?? []
+        for (id, names) in rows {
+            result[id] = names
+        }
+        for id in missing where result[id] == nil {
+            result[id] = FoodIconNames(fluent: nil, icon: nil)
+        }
+        return result
     }
 
     /// Lookup by barcode. Accepts EAN-13, UPC-A (12 digits, zero-padded) and EAN-8.

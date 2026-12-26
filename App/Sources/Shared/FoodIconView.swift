@@ -106,12 +106,11 @@ struct FoodIconView: View {
     /// Bundled Fluent Emoji to show, if any (asset checked, so a stale name falls through).
     private var displayedFluent: String? {
         if manualIllustration != nil { return nil }
-        var candidates: [String] = []
-        if let manualFluent { candidates.append(manualFluent) }
-        if let fluent { candidates.append(fluent) }
-        if let name = cachedNames?.fluent { candidates.append(name) }
-        if loadedKey == taskKey, let name = loadedFluent { candidates.append(name) }
-        return candidates.first { FoodEmojiMatcher.hasAsset($0) }
+        if let manualFluent, FoodEmojiMatcher.hasAsset(manualFluent) { return manualFluent }
+        if let fluent, FoodEmojiMatcher.hasAsset(fluent) { return fluent }
+        if let name = cachedNames?.fluent, FoodEmojiMatcher.hasAsset(name) { return name }
+        if loadedKey == taskKey, let name = loadedFluent, FoodEmojiMatcher.hasAsset(name) { return name }
+        return nil
     }
 
     /// Image available synchronously (memory cache), so cached icons never flash.
@@ -240,6 +239,24 @@ actor FoodIconLoader {
         return names
     }
 
+    /// Resolves icon names for many foods in one SQLite query so lists don't fire one query per row.
+    @discardableResult
+    func prefetchIconNames(forFoodIds ids: [Int64]) async -> Bool {
+        var missing: [Int64] = []
+        var seen = Set<Int64>()
+        for id in ids where seen.insert(id).inserted {
+            if Self.cachedIconNames(forFoodId: id) == nil { missing.append(id) }
+        }
+        guard !missing.isEmpty else { return false }
+        let fetched = await Task.detached(priority: .utility) {
+            FoodDatabase.shared.iconNames(forFoodIds: missing)
+        }.value
+        for (id, names) in fetched {
+            Self.namesCache.setObject(FoodIconNamesBox(names), forKey: NSNumber(value: id))
+        }
+        return true
+    }
+
     func image(name: String, pixelSide: Int) async -> UIImage? {
         let key = Self.cacheKey(name: name, pixelSide: pixelSide)
         if let image = Self.images.object(forKey: key as NSString) { return image }
@@ -357,9 +374,22 @@ enum FoodEmojiMatcher {
     static func hasAsset(_ name: String) -> Bool {
         let key = name as NSString
         if let known = assetCache.object(forKey: key) { return known.boolValue }
-        let exists = UIImage(named: assetName(name)) != nil
+        let loaded = UIImage(named: assetName(name))
+        if let loaded { imageCache.setObject(loaded, forKey: key) }
+        let exists = loaded != nil
         assetCache.setObject(NSNumber(value: exists), forKey: key)
         return exists
+    }
+
+    /// Cached UIImage of a bundled Fluent Emoji (avoids repeated asset-catalog lookups while scrolling).
+    static func image(_ name: String) -> UIImage? {
+        let key = name as NSString
+        if let cached = imageCache.object(forKey: key) { return cached }
+        if let known = assetCache.object(forKey: key), !known.boolValue { return nil }
+        let loaded = UIImage(named: assetName(name))
+        assetCache.setObject(NSNumber(value: loaded != nil), forKey: key)
+        if let loaded { imageCache.setObject(loaded, forKey: key) }
+        return loaded
     }
 
     /// Fluent icon name (e.g. "banana", "cooked_rice") or nil when the name is not a clear
@@ -594,4 +624,10 @@ enum FoodEmojiMatcher {
     }()
 
     private static let assetCache = NSCache<NSString, NSNumber>()
+
+    private static let imageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 250
+        return cache
+    }()
 }

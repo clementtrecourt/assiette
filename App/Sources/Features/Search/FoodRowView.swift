@@ -43,7 +43,7 @@ struct FoodRowView: View, Equatable {
 
     private var quantityLabel: String {
         if item.source == .quickAdd { return "Ajout rapide" }
-        return "\(Formatters.number(shownGrams, maxFractionDigits: 0)) \(item.unitSymbol)"
+        return "\(FoodRowView.formatInt(shownGrams)) \(item.unitSymbol)"
     }
 
     var body: some View {
@@ -67,15 +67,50 @@ struct FoodRowView: View, Equatable {
     /// "148🔥  18G  2P  7L  •  32 g" in one light grey, like the journal cards.
     private var detailLine: some View {
         let scale = shownGrams / 100
-        let kcal = Text(Formatters.number(item.per100.calories * scale, maxFractionDigits: 0))
+        let kcal = Text(FoodRowView.formatInt(item.per100.calories * scale))
             + Text(Image(systemName: "flame.fill")).font(.system(size: 10, weight: .semibold))
-        let macros = Theme.macroOrder
-            .map { "\(Formatters.number(item.per100.value($0) * scale, maxFractionDigits: 0))\(Theme.letter(for: $0))" }
-            .joined(separator: "  ")
-        return (kcal + Text("  " + macros + "  •  " + quantityLabel))
+        let carbs = FoodRowView.formatInt(item.per100.carbs * scale)
+        let protein = FoodRowView.formatInt(item.per100.protein * scale)
+        let fat = FoodRowView.formatInt(item.per100.fat * scale)
+        return (kcal + Text("  \(carbs)G  \(protein)P  \(fat)L  •  \(quantityLabel)"))
             .font(FoodRowView.detailFont)
             .monospacedDigit()
             .foregroundStyle(Theme.textBody)
+    }
+
+    /// Fast French integer formatting (identical to `Formatters.number(value, maxFractionDigits: 0)`
+    /// without ICU format-style overhead on every cell render).
+    static func formatInt(_ value: Double) -> String {
+        guard value.isFinite else { return Formatters.number(value, maxFractionDigits: 0) }
+        let rounded = value.rounded(.toNearestOrEven)
+        guard rounded > Double(Int.min / 2), rounded < Double(Int.max / 2) else {
+            return Formatters.number(value, maxFractionDigits: 0)
+        }
+        let n = Int(rounded)
+        if n == 0 { return "0" }
+        let negative = n < 0
+        let absN = negative ? -n : n
+        if absN < 1000 {
+            return negative ? "-\(absN)" : String(absN)
+        }
+        var digits: [UInt8] = []
+        digits.reserveCapacity(16)
+        var v = absN
+        var count = 0
+        while v > 0 {
+            if count > 0, count % 3 == 0 {
+                // U+202F narrow no-break space (fr_FR thousands separator), reversed.
+                digits.append(0xAF)
+                digits.append(0x80)
+                digits.append(0xE2)
+            }
+            digits.append(UInt8(48 + (v % 10)))
+            v /= 10
+            count += 1
+        }
+        if negative { digits.append(45) }
+        digits.reverse()
+        return String(decoding: digits, as: UTF8.self)
     }
 
     /// Name in `textBody` (typed words bold `textPrimary`), then the brand in `textTertiary`.
