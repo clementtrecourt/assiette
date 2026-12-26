@@ -190,11 +190,11 @@ struct CoachingCheckInView: View {
         VStack(alignment: .leading, spacing: 0) {
             CoachingCardHeader(title: "Nouveau programme")
                 .padding(.bottom, 4)
-            row("Calories", color: Theme.calories) {
+            row("Calories", dot: Theme.calories) {
                 change(old: profile.calorieTarget, new: proposal.calories, unit: "kcal")
             }
             ForEach(Theme.macroOrder, id: \.self) { key in
-                row(key.label, color: Theme.color(for: key)) {
+                row(key.label, dot: Theme.color(for: key)) {
                     change(old: oldGrams(key), new: newGrams(key, proposal), unit: "g")
                 }
             }
@@ -308,13 +308,14 @@ struct CoachingCheckInView: View {
             .frame(height: Theme.hairline)
     }
 
-    private func row<Value: View>(_ title: String, color: Color = Theme.textBody, showsDivider: Bool = true,
+    private func row<Value: View>(_ title: String, dot: Color? = nil, showsDivider: Bool = true,
                                   @ViewBuilder value: () -> Value) -> some View
     {
         HStack {
+            if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
             Text(title)
                 .font(Theme.callout)
-                .foregroundStyle(color)
+                .foregroundStyle(Theme.textBody)
             Spacer(minLength: 8)
             value()
                 .font(Theme.font(14, .bold, relativeTo: .subheadline))
