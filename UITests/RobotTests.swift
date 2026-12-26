@@ -67,6 +67,12 @@ class RobotCase: XCTestCase {
         XCTAssertTrue(target.exists, "not found while scrolling: \(what)", file: file, line: line)
     }
 
+    /// Down the journal until `target` is clear of its header: where the timeline starts depends on the
+    /// time, and a food half hidden counts as reachable while the tap lands on the header.
+    func bringBelowHeader(_ target: XCUIElement) {
+        for _ in 0..<8 where !target.exists || target.frame.minY < 200 { app.swipeDown(velocity: .slow) }
+    }
+
     func openSearch(_ text: String) {
         tap("Rechercher un aliment")
         let field = app.textFields["Rechercher un aliment"]
@@ -148,9 +154,7 @@ final class JournalRobot: RobotCase {
     func testQuantityCorrectedInTheJournalThenDeletedAndBack() {
         tab("Journal")
         let banana = element(startingWith: "Changer la quantité de Banane")
-        // Clear of the header: where the timeline starts depends on the time, and half hidden the food
-        // counts as reachable while the tap lands on the header.
-        for _ in 0..<8 where !banana.exists || banana.frame.minY < 200 { app.swipeDown(velocity: .slow) }
+        bringBelowHeader(banana)
         tap(banana, "banana's quantity")
         key("90")
         tap("OK")
@@ -204,7 +208,7 @@ final class JournalRobot: RobotCase {
     func testQuantityChangedInTheJournalCanBeTakenBack() {
         tab("Journal")
         let banana = element(startingWith: "Changer la quantité de Banane")
-        for _ in 0..<8 where !banana.exists || !banana.isHittable { app.swipeDown() }
+        bringBelowHeader(banana)
         let before = banana.label
         tap(banana, "banana's quantity")
         key("90")
