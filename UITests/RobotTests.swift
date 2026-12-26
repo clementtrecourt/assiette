@@ -192,6 +192,24 @@ final class JournalRobot: RobotCase {
         gone(all("label BEGINSWITH 'Banane, ' AND label ENDSWITH %@", ", noté").firstMatch, "the mark")
     }
 
+    /// After a chart, which hides the bottom bar: the keypad takes the place of that bar.
+    func testQuantityTypedOnAnAccueilTileAfterAChart() {
+        let card = element(startingWith: "Dépense, 7 derniers jours")
+        scrollTo(card, "the expenditure card")
+        tap(card)
+        see(app.buttons["Comprendre cet écran"], "the chart")
+        app.navigationBars.buttons.firstMatch.tap()
+        see(element("Rechercher un aliment"), "the search bar back")
+        let tile = element(startingWith: "Banane, ")
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeDown(velocity: .slow) }
+        tile.press(forDuration: 1.2)
+        see(app.buttons["OK"], "the keypad")
+        key("150")
+        tap("OK")
+        see(element("Banane, 150 g, noté"), "150 g on the tile")
+        see(element("Rechercher un aliment"), "the search bar back again")
+    }
+
     /// The page takes a moment to leave: the second tap must not log a second time.
     func testDoubleTapLogsOnce() {
         openSearch("tofu")
