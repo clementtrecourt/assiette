@@ -179,7 +179,13 @@ def main(src, dst):
         fluent TEXT,
         name_en TEXT,
         staple INTEGER NOT NULL DEFAULT 0)""")
-    db.execute("""CREATE VIRTUAL TABLE food_fts USING fts5(
+    # Split FTS5 indexes: generic foods (~13k rows, with 1-char prefix for instant single-letter
+    # typing) stay tiny so generic searches never scan the ~313k branded grocery rows, and grocery
+    # bm25 ranking can pick its top 400 before joining the full food table.
+    db.execute("""CREATE VIRTUAL TABLE food_generic_fts USING fts5(
+        name, alt, content='', columnsize=0,
+        tokenize='unicode61 remove_diacritics 2', prefix='1 2 3')""")
+    db.execute("""CREATE VIRTUAL TABLE food_grocery_fts USING fts5(
         name, alt, content='', columnsize=0,
         tokenize='unicode61 remove_diacritics 2', prefix='2 3')""")
     db.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
@@ -264,7 +270,10 @@ def main(src, dst):
                  num(metric.get("quantity")), is_liquid, pkg,
                  *[num(nut.get(k)) for k in NUTRIENTS], icon, fluent, name_en, staple),
             )
-            db.execute("INSERT INTO food_fts(rowid, name, alt) VALUES(?,?,?)", (n, name, alt))
+            if t <= 2:
+                db.execute("INSERT INTO food_generic_fts(rowid, name, alt) VALUES(?,?,?)", (n, name, alt))
+            else:
+                db.execute("INSERT INTO food_grocery_fts(rowid, name, alt) VALUES(?,?,?)", (n, name, alt))
     if icons:
         keys, missing, matched = assign_fallback_icons(db, renamed)
         total = exact + matched
@@ -284,12 +293,13 @@ def main(src, dst):
     else:
         print(f"fluent: {MAP_FLUENT} not found, fluent column left NULL")
     db.execute("CREATE INDEX ix_food_ean ON food(ean) WHERE ean IS NOT NULL")
-    db.execute("INSERT INTO food_fts(food_fts) VALUES('optimize')")
+    db.execute("INSERT INTO food_generic_fts(food_generic_fts) VALUES('optimize')")
+    db.execute("INSERT INTO food_grocery_fts(food_grocery_fts) VALUES('optimize')")
     db.executemany("INSERT INTO meta VALUES(?,?)", [
         ("dataset", "OpenNutrition 2025.1"),
         ("license", "ODbL 1.0"),
         ("count", str(n)),
-        ("schema", "4"),
+        ("schema", "5"),
     ])
     db.commit()
     db.execute("VACUUM")

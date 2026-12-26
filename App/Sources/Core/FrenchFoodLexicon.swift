@@ -86,7 +86,11 @@ enum FrenchFoodLexicon {
     // MARK: - Normalization
 
     private static func normalize(_ word: String) -> String {
-        word.lowercased()
+        // Fast path: callers like `FoodDatabase.searchTerms` pass already-folded ASCII tokens.
+        if !word.isEmpty, word.utf8.allSatisfy({ ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) }) {
+            return word
+        }
+        return word.lowercased()
             .replacingOccurrences(of: "œ", with: "oe")
             .replacingOccurrences(of: "æ", with: "ae")
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
@@ -94,9 +98,7 @@ enum FrenchFoodLexicon {
     }
 
     private static func tokenize(_ text: String) -> [String] {
-        normalize(text)
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
+        FoodDatabase.tokens(of: text)
     }
 
     /// Lookup candidates: the word, its singular, then their masculine forms.

@@ -10,6 +10,10 @@ final class FoodDatabase: @unchecked Sendable {
 
     private var db: OpaquePointer?
     private let lock = NSLock()
+    /// Dedicated read-only connection for point lookups (`food(id:)`, `food(barcode:)`) so icon
+    /// loading never contends with search-as-you-type on `lock`.
+    private var lookupDB: OpaquePointer?
+    private let lookupLock = NSLock()
 
     /// nil when the database could not be opened (e.g. resource missing in a dev build).
     private(set) var openError: String?
@@ -30,6 +34,9 @@ final class FoodDatabase: @unchecked Sendable {
     /// `f.name_en, f.staple` (dataset name and staple rank of the foods renamed in French),
     /// or `NULL, 0` on databases built before those columns existed.
     private let stapleColumns: String
+    /// True when the database has separate `food_generic_fts` and `food_grocery_fts` tables
+    /// (schema 5+); older databases fall back to the single `food_fts` table.
+    private let hasSplitFTS: Bool
 
     /// Small in-memory cache for `food(id:)` (journal rows, icon lookups). Thread-safe.
     private let foodCache: NSCache<NSNumber, FoodDatabaseCachedFood> = {
@@ -43,6 +50,7 @@ final class FoodDatabase: @unchecked Sendable {
             openError = "Base d'aliments introuvable dans l'application."
             selectColumns = Self.baseColumns + ", NULL, NULL"
             stapleColumns = "NULL, 0"
+            hasSplitFTS = false
             return
         }
         var handle: OpaquePointer?
@@ -51,12 +59,24 @@ final class FoodDatabase: @unchecked Sendable {
         var hasIcon = false
         var hasFluent = false
         var hasStaple = false
+        var splitFTS = false
         if sqlite3_open_v2(uri, &handle, flags, nil) == SQLITE_OK, let handle {
             db = handle
+            // Memory-map the read-only immutable database to avoid read() syscalls and page copies.
+            sqlite3_exec(handle, "PRAGMA mmap_size = 134217728", nil, nil, nil)
             hasIcon = Self.hasColumn("icon", table: "food", in: handle)
             hasFluent = Self.hasColumn("fluent", table: "food", in: handle)
             hasStaple = Self.hasColumn("name_en", table: "food", in: handle)
                 && Self.hasColumn("staple", table: "food", in: handle)
+            splitFTS = Self.hasTable("food_generic_fts", in: handle)
+                && Self.hasTable("food_grocery_fts", in: handle)
+            var second: OpaquePointer?
+            if sqlite3_open_v2(uri, &second, flags, nil) == SQLITE_OK, let second {
+                sqlite3_exec(second, "PRAGMA mmap_size = 134217728", nil, nil, nil)
+                lookupDB = second
+            } else {
+                sqlite3_close(second)
+            }
         } else {
             openError = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "sqlite open failed"
             sqlite3_close(handle)
@@ -64,6 +84,16 @@ final class FoodDatabase: @unchecked Sendable {
         selectColumns = Self.baseColumns + (hasIcon ? ", f.icon" : ", NULL")
             + (hasFluent ? ", f.fluent" : ", NULL")
         stapleColumns = hasStaple ? "f.name_en, f.staple" : "NULL, 0"
+        hasSplitFTS = splitFTS
+    }
+
+    private static func hasTable(_ table: String, in db: OpaquePointer) -> Bool {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+                                 -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, table, -1, Self.transient)
+        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     /// `PRAGMA table_info` check, run once at open time.
@@ -80,12 +110,37 @@ final class FoodDatabase: @unchecked Sendable {
         return false
     }
 
-    deinit { sqlite3_close(db) }
+    deinit {
+        sqlite3_close(lookupDB)
+        sqlite3_close(db)
+    }
 
     var isAvailable: Bool { db != nil }
 
     /// Cached `count`, guarded by `lock` (filled outside `query`, which takes the lock itself).
     private var cachedCount: Int?
+
+    /// Pre-tokenized generic candidates (`type IN (0, 1, 2)`, ~13k rows), loaded once on first
+    /// search so typing never joins the 96 MB `food` table or re-tokenizes generic names.
+    private var genericCandidates: [Int64: PreparsedCandidate]?
+    private let genericLoadLock = NSLock()
+
+    private func loadGenericCandidates() -> [Int64: PreparsedCandidate] {
+        genericLoadLock.lock()
+        defer { genericLoadLock.unlock() }
+        if let cached = genericCandidates { return cached }
+        let rows = (try? query(
+            "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) FROM food f WHERE f.type IN (0,1,2)",
+            bind: [], Self.readCandidate
+        )) ?? []
+        var map: [Int64: PreparsedCandidate] = [:]
+        map.reserveCapacity(rows.count)
+        for row in rows {
+            map[row.id] = PreparsedCandidate(row)
+        }
+        genericCandidates = map
+        return map
+    }
 
     /// Number of foods in the database. Safe to read from any thread (the launch prewarm
     /// task and the search sheet may read it concurrently).
@@ -131,44 +186,118 @@ final class FoodDatabase: @unchecked Sendable {
         guard let strict = Self.ftsQuery(terms), limit > 0 else { return [] }
         let allowed = kinds.flatMap { $0.isEmpty ? nil : $0 } ?? Set(FoodKind.allCases)
         let typeList = { (kinds: [FoodKind]) in kinds.map { String($0.rawValue) }.sorted().joined(separator: ",") }
-        let light = "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) FROM food_fts "
-            + "JOIN food f ON f.id = food_fts.rowid WHERE food_fts MATCH ?"
-        var candidates: [Int64: SearchCandidate] = [:]
+        let allGeneric: Set<FoodKind> = [.everyday, .prepared, .restaurant]
+        let generic = allowed.subtracting([.grocery])
+        let genericMap = (!generic.isEmpty && hasSplitFTS) ? loadGenericCandidates() : nil
+        let ranking = SearchRanking(terms: terms, typedTerms: typed)
+
+        var preparsed: [Int64: PreparsedCandidate] = [:]
+        preparsed.reserveCapacity(512)
+        var groceryCandidates: [Int64: SearchCandidate] = [:]
         var match = strict
-        func collect(_ sql: String) {
+        @discardableResult
+        func collectGrocery(_ sql: String) -> Int {
             let rows = (try? query(sql, bind: [.text(match)], Self.readCandidate)) ?? []
-            for row in rows { candidates[row.id] = row }
+            for row in rows { groceryCandidates[row.id] = row }
+            return rows.count
         }
         func collectAll() {
-            // Generic foods, dishes and restaurants (~13k rows in all): every match is ranked, so
-            // the best one ("Lait entier" for "milk") can never be cut by the FTS order.
-            let generic = allowed.subtracting([.grocery])
-            if !generic.isEmpty {
-                collect(light + " AND f.type IN (\(typeList(Array(generic)))) LIMIT 6000")
-            }
-            // Branded products (300k rows): the best FTS matches only; not for a single letter
-            // (slow, and brands cannot be told apart yet).
             let isSingleLetter = terms.count == 1 && terms[0].word.count == 1
-            if allowed.contains(.grocery), !isSingleLetter || allowed == [.grocery] {
-                collect(light + " AND f.type = \(FoodKind.grocery.rawValue) ORDER BY bm25(food_fts, 10.0, 1.0) LIMIT 400")
-            }
-            // Foods already logged, wherever their FTS rank.
-            if !history.isEmpty {
-                let ids = history.keys.sorted().prefix(500).map(String.init).joined(separator: ",")
-                collect(light + " AND f.id IN (\(ids)) AND f.type IN (\(typeList(Array(allowed))))")
+            if hasSplitFTS {
+                var genericCount = 0
+                if !generic.isEmpty, let genericMap {
+                    let rowids = (try? query(
+                        "SELECT rowid FROM food_generic_fts WHERE food_generic_fts MATCH ? LIMIT 6000",
+                        bind: [.text(match)], { sqlite3_column_int64($0, 0) }
+                    )) ?? []
+                    genericCount = rowids.count
+                    if generic == allGeneric {
+                        for id in rowids {
+                            if let item = genericMap[id] { preparsed[id] = item }
+                        }
+                    } else {
+                        for id in rowids {
+                            if let item = genericMap[id], generic.contains(item.kind) { preparsed[id] = item }
+                        }
+                    }
+                }
+                if allowed.contains(.grocery), !isSingleLetter || allowed == [.grocery] {
+                    collectGrocery(
+                        "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) "
+                        + "FROM (SELECT rowid FROM food_grocery_fts WHERE food_grocery_fts MATCH ? "
+                        + "ORDER BY bm25(food_grocery_fts, 10.0, 1.0) LIMIT 400) m "
+                        + "JOIN food f ON f.id = m.rowid"
+                    )
+                }
+                if !history.isEmpty {
+                    let missing = history.keys.filter { preparsed[$0] == nil && groceryCandidates[$0] == nil }
+                        .sorted().prefix(500)
+                    if !missing.isEmpty {
+                        let ids = missing.map(String.init).joined(separator: ",")
+                        if !generic.isEmpty, genericCount >= 6000, let genericMap {
+                            let rowids = (try? query(
+                                "SELECT rowid FROM food_generic_fts WHERE food_generic_fts MATCH ? AND rowid IN (\(ids))",
+                                bind: [.text(match)], { sqlite3_column_int64($0, 0) }
+                            )) ?? []
+                            for id in rowids {
+                                if let item = genericMap[id], generic.contains(item.kind) { preparsed[id] = item }
+                            }
+                        }
+                        if allowed.contains(.grocery) {
+                            if isSingleLetter {
+                                // `food_grocery_fts` has no 1-char prefix index; scanning 313k rows
+                                // for a single letter takes ~170 ms. Check the few logged rows directly.
+                                let rows = (try? query(
+                                    "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) FROM food f "
+                                    + "WHERE f.id IN (\(ids)) AND f.type = \(FoodKind.grocery.rawValue)",
+                                    bind: [], Self.readCandidate
+                                )) ?? []
+                                for row in rows where ranking.matches(row) {
+                                    groceryCandidates[row.id] = row
+                                }
+                            } else {
+                                collectGrocery(
+                                    "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) "
+                                    + "FROM (SELECT rowid FROM food_grocery_fts WHERE food_grocery_fts MATCH ? AND rowid IN (\(ids))) m "
+                                    + "JOIN food f ON f.id = m.rowid"
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                let light = "SELECT f.id, f.name, f.brand, f.type, \(stapleColumns) FROM food_fts "
+                    + "JOIN food f ON f.id = food_fts.rowid WHERE food_fts MATCH ?"
+                if !generic.isEmpty {
+                    collectGrocery(light + " AND f.type IN (\(typeList(Array(generic)))) LIMIT 6000")
+                }
+                if allowed.contains(.grocery), !isSingleLetter || allowed == [.grocery] {
+                    collectGrocery(light + " AND f.type = \(FoodKind.grocery.rawValue) ORDER BY bm25(food_fts, 10.0, 1.0) LIMIT 400")
+                }
+                if !history.isEmpty {
+                    let ids = history.keys.sorted().prefix(500).map(String.init).joined(separator: ",")
+                    collectGrocery(light + " AND f.id IN (\(ids)) AND f.type IN (\(typeList(Array(allowed))))")
+                }
             }
         }
         collectAll()
         // No food has every word (a word unknown to the dataset: "pavé de saumon" before the
         // lexicon knew "pavé"): any word may match, the ranking puts the best matches first.
-        if candidates.isEmpty, terms.count > 1, let relaxed = Self.ftsQuery(terms, requireAll: false) {
+        if preparsed.isEmpty, groceryCandidates.isEmpty, terms.count > 1,
+           let relaxed = Self.ftsQuery(terms, requireAll: false) {
             match = relaxed
             collectAll()
         }
 
-        let ranking = SearchRanking(terms: terms, typedTerms: typed)
-        let best = candidates.values
-            .map { ($0.id, ranking.score($0, timesLogged: history[$0.id] ?? 0)) }
+        var scored: [(Int64, Double)] = []
+        scored.reserveCapacity(preparsed.count + groceryCandidates.count)
+        for candidate in preparsed.values {
+            scored.append((candidate.id, ranking.score(candidate, timesLogged: history[candidate.id] ?? 0)))
+        }
+        for candidate in groceryCandidates.values {
+            scored.append((candidate.id, ranking.score(candidate, timesLogged: history[candidate.id] ?? 0)))
+        }
+        let best = scored
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
             .prefix(limit)
             .map(\.0)
@@ -184,8 +313,8 @@ final class FoodDatabase: @unchecked Sendable {
     func food(id: Int64) -> Food? {
         let key = NSNumber(value: id)
         if let cached = foodCache.object(forKey: key) { return cached.food }
-        guard let rows = try? query("SELECT \(selectColumns) FROM food f WHERE f.id = ?",
-                                    bind: [.int(id)], Self.readFood) else { return nil }
+        guard let rows = try? lookupQuery("SELECT \(selectColumns) FROM food f WHERE f.id = ?",
+                                          bind: [.int(id)], Self.readFood) else { return nil }
         let food = rows.first
         foodCache.setObject(FoodDatabaseCachedFood(food), forKey: key)
         return food
@@ -210,8 +339,8 @@ final class FoodDatabase: @unchecked Sendable {
         if digits.count < 13 { candidates.append(String(repeating: "0", count: 13 - digits.count) + digits) }
         if digits.count == 13, digits.hasPrefix("0") { candidates.append(String(digits.dropFirst())) }
         for code in candidates {
-            if let f = try? query("SELECT \(selectColumns) FROM food f WHERE f.ean = ? LIMIT 1",
-                                  bind: [.text(code)], Self.readFood).first {
+            if let f = try? lookupQuery("SELECT \(selectColumns) FROM food f WHERE f.ean = ? LIMIT 1",
+                                        bind: [.text(code)], Self.readFood).first {
                 return f
             }
         }
@@ -256,15 +385,14 @@ final class FoodDatabase: @unchecked Sendable {
     static func searchTerms(for text: String, lastWordIsComplete: Bool = false) -> [SearchTerm] {
         let words = tokens(of: text).filter { !FrenchFoodLexicon.stopWords.contains($0) }
         return words.enumerated().map { index, word in
-            let isPrefix = index == words.count - 1 && !lastWordIsComplete
-                && !FrenchFoodLexicon.isKnownWord(word)
+            let isKnown = FrenchFoodLexicon.isKnownWord(word)
+            let isPrefix = index == words.count - 1 && !lastWordIsComplete && !isKnown
             var alternatives = isPrefix
                 ? [SearchAlternative(tokens: [word], isPrefix: true)]
                 : wordForms(word).map { SearchAlternative(tokens: [$0], isPrefix: false) }
             // A complete word that is not French (English, or produced by a phrase rewrite such
             // as "ham") is not translated: prefix translations are only for words being typed.
-            let translations = isPrefix || FrenchFoodLexicon.isKnownWord(word)
-                ? FrenchFoodLexicon.translations(for: word) : []
+            let translations = (isPrefix || isKnown) ? FrenchFoodLexicon.translations(for: word) : []
             for translation in translations {
                 var phrase = tokens(of: translation)
                 guard let last = phrase.popLast() else { continue }
@@ -333,12 +461,24 @@ final class FoodDatabase: @unchecked Sendable {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private func query<T>(_ sql: String, bind: [Binding], _ read: (OpaquePointer) -> T) throws -> [T] {
+        try runQuery(sql, bind: bind, on: db, lock: lock, read)
+    }
+
+    private func lookupQuery<T>(_ sql: String, bind: [Binding], _ read: (OpaquePointer) -> T) throws -> [T] {
+        if let lookupDB {
+            return try runQuery(sql, bind: bind, on: lookupDB, lock: lookupLock, read)
+        }
+        return try runQuery(sql, bind: bind, on: db, lock: lock, read)
+    }
+
+    private func runQuery<T>(_ sql: String, bind: [Binding], on handle: OpaquePointer?,
+                             lock: NSLock, _ read: (OpaquePointer) -> T) throws -> [T] {
         lock.lock()
         defer { lock.unlock() }
-        guard let db else { throw SQLError(description: openError ?? "database unavailable") }
+        guard let handle else { throw SQLError(description: openError ?? "database unavailable") }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-            throw SQLError(description: String(cString: sqlite3_errmsg(db)))
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw SQLError(description: String(cString: sqlite3_errmsg(handle)))
         }
         defer { sqlite3_finalize(stmt) }
         for (i, b) in bind.enumerated() {
@@ -355,7 +495,7 @@ final class FoodDatabase: @unchecked Sendable {
             } else if rc == SQLITE_DONE {
                 break
             } else {
-                throw SQLError(description: String(cString: sqlite3_errmsg(db)))
+                throw SQLError(description: String(cString: sqlite3_errmsg(handle)))
             }
         }
         return out
@@ -443,6 +583,44 @@ struct SearchCandidate: Sendable {
     var stapleRank: Int = 0
 }
 
+/// Pre-tokenized candidate kept in memory for the ~13k generic foods.
+struct PreparsedCandidate: Sendable {
+    let id: Int64
+    let kind: FoodKind
+    let stapleRank: Int
+    let displayCount: Int
+    let isFrench: Bool
+    let displayTokens: [String]
+    let displayHead: Int
+    let englishTokens: [String]?
+    let englishHead: Int
+    let brandTokens: [String]?
+
+    init(_ candidate: SearchCandidate) {
+        var display = candidate.name
+        if let b = candidate.brand, display.hasSuffix(" by \(b)") {
+            display = String(display.dropLast(b.count + 4))
+        }
+        id = candidate.id
+        kind = candidate.kind
+        stapleRank = candidate.stapleRank
+        displayCount = display.count
+        isFrench = candidate.englishName != nil
+        let parsedDisplay = Matcher.tokenizeWithHead(display, headFirst: isFrench)
+        displayTokens = parsedDisplay.tokens
+        displayHead = parsedDisplay.head
+        if let english = candidate.englishName {
+            let parsedEnglish = Matcher.tokenizeWithHead(english, headFirst: false)
+            englishTokens = parsedEnglish.tokens
+            englishHead = parsedEnglish.head
+        } else {
+            englishTokens = nil
+            englishHead = 0
+        }
+        brandTokens = candidate.brand.map(FoodDatabase.tokens(of:))
+    }
+}
+
 /// Scores a search candidate from how its name matches the query words (the FTS match
 /// may come from alternate names only). Higher is better.
 struct SearchRanking: Sendable {
@@ -490,15 +668,47 @@ struct SearchRanking: Sendable {
         var display = candidate.name
         if let b = candidate.brand, display.hasSuffix(" by \(b)") { display = String(display.dropLast(b.count + 4)) }
         let isFrench = candidate.englishName != nil
-        var nameMatch = matcher.match(name: display, brand: candidate.brand, headFirst: isFrench)
+        let parsedDisplay = Matcher.tokenizeWithHead(display, headFirst: isFrench)
+        var nameMatch = matcher.match(name: parsedDisplay.tokens, head: parsedDisplay.head, brand: candidate.brand)
         if let english = candidate.englishName {
-            nameMatch = max(nameMatch, matcher.match(name: english, brand: candidate.brand, headFirst: false))
+            let parsedEnglish = Matcher.tokenizeWithHead(english, headFirst: false)
+            nameMatch = max(nameMatch, matcher.match(name: parsedEnglish.tokens, head: parsedEnglish.head, brand: candidate.brand))
         }
         if isFrench, let typedMatcher {
-            nameMatch = max(nameMatch, typedMatcher.match(name: display, brand: candidate.brand, headFirst: true))
+            nameMatch = max(nameMatch, typedMatcher.match(name: parsedDisplay.tokens, head: parsedDisplay.head, brand: candidate.brand))
         }
+        return finishScore(nameMatch: nameMatch, kind: candidate.kind, stapleRank: candidate.stapleRank,
+                           displayCount: display.count, timesLogged: timesLogged)
+    }
+
+    func score(_ candidate: PreparsedCandidate, timesLogged: Int = 0) -> Double {
+        var nameMatch = matcher.match(name: candidate.displayTokens, head: candidate.displayHead,
+                                      brandTokens: candidate.brandTokens)
+        if let englishTokens = candidate.englishTokens {
+            nameMatch = max(nameMatch, matcher.match(name: englishTokens, head: candidate.englishHead,
+                                                     brandTokens: candidate.brandTokens))
+        }
+        if candidate.isFrench, let typedMatcher {
+            nameMatch = max(nameMatch, typedMatcher.match(name: candidate.displayTokens, head: candidate.displayHead,
+                                                          brandTokens: candidate.brandTokens))
+        }
+        return finishScore(nameMatch: nameMatch, kind: candidate.kind, stapleRank: candidate.stapleRank,
+                           displayCount: candidate.displayCount, timesLogged: timesLogged)
+    }
+
+    /// True when the candidate's name or brand matches at least one query term (used for
+    /// single-letter history lookups to avoid a full FTS scan on `food_grocery_fts`).
+    func matches(_ candidate: SearchCandidate) -> Bool {
+        var display = candidate.name
+        if let b = candidate.brand, display.hasSuffix(" by \(b)") { display = String(display.dropLast(b.count + 4)) }
+        let parsed = Matcher.tokenizeWithHead(display, headFirst: candidate.englishName != nil)
+        return matcher.match(name: parsed.tokens, head: parsed.head, brand: candidate.brand).quality > 0
+    }
+
+    private func finishScore(nameMatch: NameMatch, kind: FoodKind, stapleRank: Int,
+                             displayCount: Int, timesLogged: Int) -> Double {
         var s = nameMatch.points
-        switch candidate.kind {
+        switch kind {
         case .everyday: s += 4
         case .prepared: s += 2
         case .restaurant: break
@@ -506,15 +716,15 @@ struct SearchRanking: Sendable {
         }
         // Staples, when they are what the query names ("Thon au naturel" for "thon", not for
         // "eau" through "Tuna, Canned in Water").
-        if candidate.stapleRank > 0, nameMatch.matchesAll {
+        if stapleRank > 0, nameMatch.matchesAll {
             if nameMatch.quality == 1, nameMatch.matchesHead {
-                s += candidate.stapleRank >= 2 ? 9 : 5
+                s += stapleRank >= 2 ? 9 : 5
             } else {
                 s += 2
             }
         }
         if timesLogged > 0 { s += (nameMatch.matchesAll ? 10 : 4) + Double(min(timesLogged, 5)) }
-        return s - Double(display.count) * 0.01
+        return s - Double(displayCount) * 0.01
     }
 }
 
@@ -537,24 +747,33 @@ private struct Matcher: Sendable {
 
     typealias NameMatch = SearchRanking.NameMatch
 
-    /// - Parameter headFirst: French name (main word first) rather than English (main word
-    ///   last, before the first comma).
-    func match(name text: String, brand: String?, headFirst: Bool) -> NameMatch {
-        let name: [String]
-        let head: Int
+    /// Tokenizes a food name and finds its head word index in a single pass.
+    static func tokenizeWithHead(_ text: String, headFirst: Bool) -> (tokens: [String], head: Int) {
         if let comma = text.firstIndex(of: ",") {
             let first = FoodDatabase.tokens(of: String(text[..<comma]))
-            name = first + FoodDatabase.tokens(of: String(text[comma...]))
-            head = headFirst ? 0 : max(0, first.count - 1)
-        } else {
-            name = FoodDatabase.tokens(of: text)
-            head = headFirst ? 0 : max(0, name.count - 1)
+            var all = first
+            all.append(contentsOf: FoodDatabase.tokens(of: String(text[comma...])))
+            return (all, headFirst ? 0 : max(0, first.count - 1))
         }
+        let all = FoodDatabase.tokens(of: text)
+        return (all, headFirst ? 0 : max(0, all.count - 1))
+    }
+
+    func match(name: [String], head: Int, brand: String?) -> NameMatch {
+        match(name: name, head: head, brand: brand, precomputedBrandTokens: nil)
+    }
+
+    func match(name: [String], head: Int, brandTokens: [String]?) -> NameMatch {
+        match(name: name, head: head, brand: nil, precomputedBrandTokens: brandTokens)
+    }
+
+    private func match(name: [String], head: Int, brand: String?, precomputedBrandTokens: [String]?) -> NameMatch {
         guard !terms.isEmpty, !name.isEmpty else {
             return NameMatch(quality: 0, matchesAll: false, matchesHead: false, startsWith: false, extraWords: name.count)
         }
-        var brandTokens: [String]?
-        var used = [Bool](repeating: false, count: name.count)
+        var brandTokens = precomputedBrandTokens
+        var usedBits: UInt64 = 0
+        var usedOverflow: [Bool]?
         var total = 0.0
         var matchesAll = true
         var matchesHead = false
@@ -576,11 +795,16 @@ private struct Matcher: Sendable {
                 }
             }
             if let range = bestRange {
-                for i in range { used[i] = true }
+                if name.count <= 64 {
+                    for i in range { usedBits |= (1 &<< i) }
+                } else {
+                    if usedOverflow == nil { usedOverflow = [Bool](repeating: false, count: name.count) }
+                    for i in range { usedOverflow![i] = true }
+                }
                 if index == 0, range.lowerBound == 0 { startsWith = true }
-            } else if let brand {
+            } else if brand != nil || brandTokens != nil {
                 // Brand-only match ("danone"): counts, but less than the name.
-                let tokens = brandTokens ?? FoodDatabase.tokens(of: brand)
+                let tokens = brandTokens ?? FoodDatabase.tokens(of: brand!)
                 brandTokens = tokens
                 if term.alternatives.contains(where: { alternative in
                     alternative.tokens.allSatisfy { t in tokens.contains { $0 == t || (alternative.isPrefix && $0.hasPrefix(t)) } }
@@ -592,7 +816,19 @@ private struct Matcher: Sendable {
             total += best
         }
         var extra = 0
-        for i in name.indices where !used[i] && !FrenchFoodLexicon.stopWords.contains(name[i]) { extra += 1 }
+        if name.count <= 64 {
+            for i in name.indices where (usedBits & (1 &<< i)) == 0 && !FrenchFoodLexicon.stopWords.contains(name[i]) {
+                extra += 1
+            }
+        } else if let usedOverflow {
+            for i in name.indices where !usedOverflow[i] && !FrenchFoodLexicon.stopWords.contains(name[i]) {
+                extra += 1
+            }
+        } else {
+            for i in name.indices where !FrenchFoodLexicon.stopWords.contains(name[i]) {
+                extra += 1
+            }
+        }
         return NameMatch(quality: total / Double(terms.count * 3), matchesAll: matchesAll,
                          matchesHead: matchesHead, startsWith: startsWith, extraWords: extra)
     }
