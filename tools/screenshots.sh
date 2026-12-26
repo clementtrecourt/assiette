@@ -52,7 +52,8 @@ shot 34-speciale-semaine -startTab progress -startTool week -specialDay
 shot 34-speciale-accueil -startTab progress -specialDay
 # Last: removes today's weigh-in and meals from the demo data.
 shot 35-matin -startTab progress -morning
-if [[ -z "${SHOTS:-}" ]]; then
+# Not a picture: a real first launch, without demo data.
+if [[ 00-premier-lancement =~ ${SHOTS:-.} ]]; then
   xcrun simctl uninstall "$SIM" "$BID"
   xcrun simctl install "$SIM" "$APP"
   xcrun simctl launch "$SIM" "$BID" >/dev/null; sleep 8
