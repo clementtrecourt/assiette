@@ -7,16 +7,18 @@ struct DashboardHero: View {
     /// Part of `target` that comes from the week's balance.
     var carry = 0.0
     let showRemaining: Bool
+    /// Estimate of a special day. The user chose not to count it: nothing is left nor exceeded.
+    var estimate: Double?
     /// Opening animation: the ring fills when this turns true (see `DashboardCalorieRing`).
     var revealed = true
 
-    private var isOver: Bool { target > 0 && consumed > target }
+    private var isOver: Bool { estimate == nil && target > 0 && consumed > target }
     private var excess: Double { max(consumed - target, 0) }
     private var remaining: Double { max(target - consumed, 0) }
 
     /// Ring fill: remaining share in "Restant" mode, eaten share in "Mangé" mode, full when over.
     private var progress: Double {
-        guard target > 0 else { return 0 }
+        guard target > 0, estimate == nil else { return 0 }
         if isOver { return 1 }
         return showRemaining ? remaining / target : consumed / target
     }
@@ -47,7 +49,9 @@ struct DashboardHero: View {
 
     @ViewBuilder
     private var leadingSide: some View {
-        if showRemaining {
+        if estimate != nil {
+            DashboardHeroSide(caption: "Noté", value: consumed, color: Theme.textPrimary)
+        } else if showRemaining {
             DashboardHeroSide(caption: "Mangé", value: consumed, color: Theme.textPrimary)
         } else if isOver {
             DashboardHeroSide(caption: "En trop", value: excess, color: Theme.overTarget)
@@ -60,7 +64,11 @@ struct DashboardHero: View {
         let caption: String
         let value: Double
         let color: Color
-        if showRemaining {
+        if let estimate {
+            caption = "kcal estimées"
+            value = estimate
+            color = Theme.textPrimary
+        } else if showRemaining {
             caption = isOver ? "En trop" : "Restant"
             value = isOver ? excess : remaining
             color = isOver ? Theme.overTarget : Theme.textPrimary
@@ -92,6 +100,7 @@ struct DashboardHero: View {
     }
 
     private var accessibilityText: String {
+        if let estimate { return "Journée spéciale, environ \(Formatters.kcal(estimate)), \(Formatters.kcal(consumed)) notées" }
         let eaten = "Mangé \(Formatters.kcal(consumed))"
         let goal = "objectif \(Formatters.kcal(target))"
             + (CarryLabel.isShown(carry) ? ", dont \(CoachingFormat.signed(carry)) de report" : "")

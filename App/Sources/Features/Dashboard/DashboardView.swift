@@ -214,8 +214,8 @@ private struct DashboardContent: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(PlanStore.shared.plan.specialDays[EngineDayKey.string(today)] == nil ? "Nutrition du jour" : "Journée spéciale")
                 .font(Theme.title)
-            DashboardHero(consumed: max(totals.calories, specialKcal), target: targets.calories, carry: overrides.carry(on: today),
-                          showRemaining: showRemaining, revealed: revealed)
+            DashboardHero(consumed: totals.calories, target: targets.calories, carry: overrides.carry(on: today),
+                          showRemaining: showRemaining, estimate: specialKcal > 0 ? specialKcal : nil, revealed: revealed)
                 .padding(.top, 16)
                 .contentShape(Rectangle())
                 .onTapGesture { appState.tool = .week }
