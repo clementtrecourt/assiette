@@ -50,20 +50,31 @@ struct ProgramWizardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if page != .intro { header }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    content
+            if page == .intro {
+                FlowIntro(title: "Nouveau programme",
+                          steps: [("Définir mes préférences", "Ces choix déterminent vos objectifs de calories et de macros.")],
+                          buttonTitle: "Définir mes préférences",
+                          onClose: { dismiss() }, onStart: { page = .style }) {
+                    Image("ProgramRover").resizable().scaledToFill()
                 }
-                .padding(.horizontal, page == .intro ? 0 : 16)
-                .padding(.top, page == .intro ? 0 : 28)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transition(.opacity)
+            } else {
+                GoalFlowHeader(title: entry == .new ? "Nouveau programme" : "Modifier le programme",
+                               progress: Double(step + 1) / Double(pages.count), onBack: back)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+                }
+                .id(page)
+                .scrollIndicators(.hidden)
+                PinnedButton(title: isSummary ? "Terminer" : "Suivant", isEnabled: canContinue, background: Theme.raised) {
+                    if isSummary { finish() } else { page = pages[step + 1] }
+                }
             }
-            .id(page)
-            .scrollIndicators(.hidden)
-            nextButton
         }
         .background(Theme.raised.ignoresSafeArea())
         .animation(.quick, value: page)
@@ -76,49 +87,17 @@ struct ProgramWizardView: View {
         }
     }
 
-    // MARK: Header (back, title, progress)
+    private func back() {
+        if step > 0 { page = pages[step - 1] } else if hasIntro { page = .intro } else { dismiss() }
+    }
 
-    private var header: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Text(entry == .new ? "Nouveau programme" : "Modifier le programme")
-                    .font(Theme.font(20, .regular, relativeTo: .title3))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, 48)
-                HStack {
-                    Button {
-                        if step > 0 { page = pages[step - 1] }
-                        else if hasIntro { page = .intro }
-                        else { dismiss() }
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(step == 0 && !hasIntro ? "Fermer" : "Étape précédente")
-                    Spacer()
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Theme.raised2)
-                    Rectangle()
-                        .fill(Theme.textPrimary)
-                        .frame(width: geo.size.width * CGFloat(step + 1) / CGFloat(pages.count))
-                }
-            }
-            .frame(height: 4)
-            .padding(.horizontal, 16)
-            .accessibilityElement()
-            .accessibilityLabel("Étape \(step + 1) sur \(pages.count)")
+    private var canContinue: Bool {
+        switch page {
+        case .split: split.isValid
+        case .summary: snapshot != nil
+        case .targets: manual.calories >= 500 && manual.protein >= 0 && manual.carbs >= 0 && manual.fat >= 0
+        default: true
         }
-        .padding(.top, 6)
-        .padding(.horizontal, 4)
     }
 
     // MARK: Steps
@@ -127,7 +106,32 @@ struct ProgramWizardView: View {
     private var content: some View {
         switch page {
         case .intro:
-            introduction
+            EmptyView()
+        case .style:
+            question("Quel style de programme préférez-vous ?")
+            options(CoachingMode.allCases, selection: $mode) { ($0.systemImage, $0.label, $0.detail) }
+        case .split:
+            question("Comment répartir vos macros ?")
+            fields {
+                percentField(.protein, value: $split.protein)
+                Divider().overlay(Theme.raised2)
+                percentField(.totalFat, value: $split.fat)
+            }
+            ToolNote(split.isValid ? "Glucides : \(Formatters.number(split.carbs, maxFractionDigits: 1)) %."
+                                   : "Le total des protéines et des lipides doit être compris entre 0 et 100 %.")
+                .padding(.top, 10)
+        case .targets: manual.calories >= 500 && manual.protein >= 0 && manual.carbs >= 0 && manual.fat >= 0
+        default: true
+        }
+    }
+
+    // MARK: Steps
+
+    @ViewBuilder
+    private var content: some View {
+        switch page {
+        case .intro:
+            EmptyView()
         case .style:
             question("Quel style de programme préférez-vous ?")
             options(CoachingMode.allCases, selection: $mode) { ($0.systemImage, $0.label, $0.detail) }
@@ -142,10 +146,13 @@ struct ProgramWizardView: View {
             }
         case .targets:
             question("Quels objectifs souhaitez-vous fixer ?")
-            targetField("Calories (kcal)", value: $manual.calories)
-            targetField("Protéines (g)", value: $manual.protein)
-            targetField("Lipides (g)", value: $manual.fat)
-            targetField("Glucides (g)", value: $manual.carbs)
+            fields {
+                ProfileNumberField("Calories", value: $manual.calories, unit: "kcal", maxFractionDigits: 0, dot: Theme.calories)
+                ForEach(Theme.macroOrder, id: \.self) { key in
+                    Divider().overlay(Theme.raised2)
+                    ProfileNumberField(key.label, value: grams(key), unit: "g", maxFractionDigits: 0, dot: Theme.color(for: key))
+                }
+            }
         case .diet:
             question("Quel régime préférez-vous ?")
             options(ProgramDiet.allCases, selection: $preferences.diet) { ($0.symbol, $0.title, $0.detail) }
@@ -172,60 +179,26 @@ struct ProgramWizardView: View {
         }
     }
 
-    private var introduction: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Image("ProgramRover")
-                .resizable()
-                .aspectRatio(1.1, contentMode: .fit)
-                .accessibilityHidden(true)
-                .overlay(alignment: .topLeading) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.title2)
-                            .foregroundStyle(Theme.onAccent)
-                            .frame(width: 52, height: 52)
-                            .background(Theme.accent, in: Circle())
-                    }
-                    .accessibilityLabel("Fermer")
-                    .padding(16)
-                }
-            Text("NOUVEAU PROGRAMME")
-                .font(Theme.screenTitle(30))
-                .padding(.horizontal, 16)
-            HStack(alignment: .top, spacing: 16) {
-                Text("1").frame(width: 36, height: 36)
-                    .foregroundStyle(Theme.onAccent).background(Theme.accent, in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Définir mes préférences").font(.headline)
-                    Text("Ces choix déterminent vos objectifs de calories et de macros.")
-                        .foregroundStyle(Theme.textBody)
-                }
-            }
-            .padding(.horizontal, 28)
+    private func grams(_ key: NutrientKey) -> Binding<Double> {
+        switch key {
+        case .carbohydrates: $manual.carbs
+        case .protein: $manual.protein
+        default: $manual.fat
         }
-        .foregroundStyle(Theme.textPrimary)
     }
 
-    private func targetField(_ label: String, value: Binding<Double>) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField(label, value: value, format: .number)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 90)
-        }
-        .padding()
-        .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 12))
-        .padding(.bottom, 10)
+    private func percentField(_ key: NutrientKey, value: Binding<Double>) -> some View {
+        ProfileNumberField(key.label, value: value, unit: "%", dot: Theme.color(for: key))
+    }
+
+    private func fields<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        VStack(spacing: 14) { rows() }
+            .padding(16)
+            .background(Theme.tile, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     private func question(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.font(25, .bold, relativeTo: .title))
-            .foregroundStyle(Theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 24)
-            .accessibilityAddTraits(.isHeader)
+        FlowQuestion(text).padding(.bottom, 24)
     }
 
     private func options<Option: Identifiable & Hashable>(
@@ -397,30 +370,6 @@ struct ProgramWizardView: View {
             .padding(.bottom, isLast ? 0 : 36)
         }
         .padding(.leading, 4)
-    }
-
-    // MARK: Bottom button
-
-    private var nextButton: some View {
-        Button {
-            if page == .intro { page = .style }
-            else if isSummary { finish() }
-            else { page = pages[step + 1] }
-        } label: {
-            Text(page == .intro ? "Définir mes préférences" : (isSummary ? "Terminer" : "Suivant"))
-                .font(Theme.font(18, .medium, relativeTo: .body))
-                .foregroundStyle(Theme.onAccent)
-                .frame(maxWidth: .infinity)
-                .frame(height: 56)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .disabled((page == .split && !split.isValid) || (isSummary && snapshot == nil) || (page == .targets &&
-                   (manual.calories < 500 || manual.protein < 0 || manual.carbs < 0 || manual.fat < 0)))
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(Theme.raised.ignoresSafeArea(edges: .bottom))
     }
 
     private func finish() {

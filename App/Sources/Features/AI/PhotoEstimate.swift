@@ -171,31 +171,33 @@ struct ClaudeKeySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    SecureField("sk-ant-…", text: $key)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focused)
-                } footer: {
-                    Text("La clé reste sur cet iPhone (Keychain). Chaque photo est envoyée à l'API Claude (\(PhotoEstimator.model)), environ 0,015 $ par photo.")
-                }
-                if ClaudeKey.read() != nil {
-                    Button("Supprimer la clé", role: .destructive) {
-                        ClaudeKey.delete()
-                        key = ""
+                Group {
+                    Section {
+                        SecureField("sk-ant-…", text: $key)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused)
+                    } footer: {
+                        FormFooter("La clé reste sur cet iPhone (Keychain). Chaque photo est envoyée à l'API Claude (\(PhotoEstimator.model)), environ 0,015 $ par photo.")
+                    }
+                    if ClaudeKey.read() != nil {
+                        Section {
+                            Button("Supprimer la clé", role: .destructive) {
+                                ClaudeKey.delete()
+                                key = ""
+                            }
+                            .foregroundStyle(Theme.overTarget)
+                        }
                     }
                 }
+                .formRow()
             }
+            .appForm()
             .navigationTitle("Clé Claude")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enregistrer") {
-                        ClaudeKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
-                        dismiss()
-                    }
-                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                EditorToolbar(canSave: !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, onCancel: { dismiss() }) {
+                    ClaudeKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
+                    dismiss()
                 }
             }
             .task { focused = true }

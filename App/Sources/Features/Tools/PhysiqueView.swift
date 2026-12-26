@@ -70,7 +70,7 @@ struct PhysiqueView: View {
         ToolPage(title: AppTool.physique.title) {
             ToolCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    ToolNumberField(label: "Tour de taille", unit: "cm", text: $text).focused($isFocused)
+                    FieldRow("Tour de taille", unit: "cm") { TextField("0", text: $text).keyboardType(.decimalPad) }.focused($isFocused)
                     ToolNote("Au nombril, le matin à jeun, ventre relâché. Une fois par semaine suffit.")
                 }
             }
@@ -78,7 +78,7 @@ struct PhysiqueView: View {
             photos
             history
         } footer: {
-            ToolButton(title: "Enregistrer la mesure", isEnabled: cm != nil, action: save)
+            PinnedButton(title: "Enregistrer la mesure", isEnabled: cm != nil, action: save)
         }
         .task {
             await SlideCoverMotion.untilSettled(slideCover)
@@ -185,7 +185,7 @@ struct PhysiqueView: View {
             ToolCard {
                 VStack(spacing: 0) {
                     ForEach(waists.prefix(12)) { waist in
-                        ToolRow(label: day(waist.day), value: cmText(waist.cm))
+                        InfoRow(label: day(waist.day), value: cmText(waist.cm))
                             .contextMenu {
                                 Button("Supprimer", systemImage: "trash", role: .destructive) {
                                     store.plan.waists.removeAll { $0.day == waist.day }

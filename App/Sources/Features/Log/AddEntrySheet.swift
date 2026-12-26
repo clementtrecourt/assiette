@@ -313,16 +313,7 @@ struct AddEntrySheet: View {
     /// including the quantity typed, so the remaining kcal and macros stay in view.
     private var sheetTopBar: some View {
         HStack(alignment: .center, spacing: 12) {
-            Button { close() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 50, height: 50)
-                    .background(Theme.raised2, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Fermer")
+            CloseButton(size: 48) { close() }
             DayRemainingView(day: entryDay, pending: pendingPortion, replacing: replacedNutrients)
                 .id(entryDay)
                 .frame(maxWidth: .infinity)
@@ -348,7 +339,7 @@ struct AddEntrySheet: View {
             HStack {
                 Button { close() } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -1145,7 +1136,6 @@ private struct AddEntryActionButtonStyle: ButtonStyle {
 private struct AddEntryChipLabel: View {
     let label: String
     let isSelected: Bool
-    var isOutlined: Bool = false
 
     var body: some View {
         Text(label)
@@ -1156,32 +1146,7 @@ private struct AddEntryChipLabel: View {
             .frame(minWidth: 60)
             .frame(height: 44)
             .background(isSelected ? Theme.accent : AddEntryPanel.chip, in: Capsule())
-            .overlay {
-                if isOutlined && !isSelected {
-                    Capsule().strokeBorder(Theme.textPrimary, lineWidth: 1)
-                }
-            }
             .contentShape(Capsule())
-    }
-}
-
-/// Round − / + button inside the quantity field.
-private struct AddEntryStepButton: View {
-    let systemImage: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 34, height: 34)
-                .background(Theme.raised2, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

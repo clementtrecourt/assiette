@@ -32,59 +32,39 @@ struct CoachingExceptionEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Opération, maladie, vacances…", text: $note)
-                        .focused($noteFocused)
-                        .submitLabel(.done)
-                        .onSubmit(save)
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textPrimary)
-                } header: {
-                    ProfileSectionHeader("Motif")
-                }
-                .listRowBackground(Theme.background)
-
-                Section {
-                    DatePicker(selection: $start, displayedComponents: .date) {
-                        Text("Début").foregroundStyle(Theme.textBody)
-                    }
-                    DatePicker(selection: $end, in: start..., displayedComponents: .date) {
-                        Text("Fin (incluse)").foregroundStyle(Theme.textBody)
-                    }
-                } header: {
-                    ProfileSectionHeader("Période")
-                } footer: {
-                    ProfileSectionFooter("\(dayCount) jour\(dayCount > 1 ? "s" : ""). Ces jours sont ignorés par l'estimation de la dépense, qui reste figée jusqu'au retour d'une semaine normale. Pendant la période, vous pouvez passer en mode manuel.")
-                }
-                .listRowBackground(Theme.background)
-                .listRowSeparatorTint(Theme.separator)
-
-                if period != nil {
+                Group {
                     Section {
-                        Button(role: .destructive) {
-                            showDeleteConfirm = true
-                        } label: {
-                            Text("Supprimer l'exception")
-                                .font(Theme.font(15, .medium, relativeTo: .body))
+                        TextField("Opération, maladie, vacances…", text: $note)
+                            .focused($noteFocused)
+                            .submitLabel(.done)
+                            .onSubmit(save)
+                    } header: {
+                        FormHeader("Motif")
+                    }
+
+                    Section {
+                        DatePicker("Début", selection: $start, displayedComponents: .date)
+                        DatePicker("Fin (incluse)", selection: $end, in: start..., displayedComponents: .date)
+                    } header: {
+                        FormHeader("Période")
+                    } footer: {
+                        FormFooter("\(dayCount) jour\(dayCount > 1 ? "s" : ""). Ces jours sont ignorés par l'estimation de la dépense, qui reste figée jusqu'au retour d'une semaine normale. Pendant la période, vous pouvez passer en mode manuel.")
+                    }
+                    // White would hide the selected day's (white) number.
+                    .tint(Theme.calories)
+
+                    if period != nil {
+                        Section {
+                            Button("Supprimer l'exception", role: .destructive) { showDeleteConfirm = true }
                                 .foregroundStyle(Theme.overTarget)
                         }
                     }
-                    .listRowBackground(Theme.background)
                 }
+                .formRow()
             }
-            .listSectionSpacing(.compact)
-            .themedBackground()
-            .tint(Theme.accent)
+            .appForm()
             .navigationTitle(period == nil ? "Nouvelle exception" : "Exception")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enregistrer") { save() }
-                }
-            }
+            .toolbar { EditorToolbar(onCancel: { dismiss() }, onSave: save) }
             .onChange(of: start) { _, newStart in
                 if end < newStart { end = newStart }
             }
@@ -98,7 +78,7 @@ struct CoachingExceptionEditor: View {
                 Button("Annuler", role: .cancel) {}
             }
         }
-        .presentationBackground(Theme.background)
+        .appSheet([.large], background: Theme.background)
     }
 
     private func save() {

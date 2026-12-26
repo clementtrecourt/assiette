@@ -206,7 +206,7 @@ struct DashboardLogger: View {
                         appState.undo = UndoNotice(text: "Petit-déj noté") { QuickLog.delete(ids, in: context) }
                     }
                 }
-                .buttonStyle(ProfilePrimaryButtonStyle())
+                .buttonStyle(AppButtonStyle())
             }
             .foregroundStyle(Theme.textPrimary)
             .padding(14)
@@ -290,7 +290,7 @@ struct WeighInCard: View {
             if reading?.needsConfirmation == true, let kg = reading?.kg {
                 Text("Plus de 2 kg d'écart avec la dernière pesée.").font(Theme.caption).foregroundStyle(Theme.fat)
                 Button("Oui, enregistrer \(Formatters.number(kg, maxFractionDigits: 2)) kg") { save(kg) }
-                    .buttonStyle(ProfilePrimaryButtonStyle())
+                    .buttonStyle(AppButtonStyle())
             } else {
                 Text("Dernière pesée : \(Formatters.number(last, maxFractionDigits: 2)) kg. Les trois derniers chiffres suffisent.")
                     .font(Theme.caption).foregroundStyle(Theme.textTertiary)

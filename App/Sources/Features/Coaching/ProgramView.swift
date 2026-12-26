@@ -33,13 +33,11 @@ struct ProgramView: View {
 
 /// Sheets presented by the Programme tab.
 private enum ProgramSheet: Identifiable {
-    case goal(CoachingGoalEditor.Focus?)
     case targets, weekdayTargets
     case exception(ExceptionPeriod?)
 
     var id: String {
         switch self {
-        case .goal(let focus): return "goal-\(String(describing: focus))"
         case .targets: return "targets"
         case .weekdayTargets: return "weekdayTargets"
         case .exception(let period): return "exception-\(period?.id.uuidString ?? "new")"
@@ -167,8 +165,7 @@ private struct ProgramContent: View {
                             .padding(.top, -600)
                     }
                     // Reference: title 32 pt under the hero, card 9 pt under the title.
-                    CoachingSectionTitle("En cours")
-                        .padding(.leading, 4)
+                    SectionTitle("En cours")
                         .padding(.top, 32)
                         .padding(.bottom, 9)
                 }
@@ -196,9 +193,9 @@ private struct ProgramContent: View {
                 ForEach(goalSegments.reversed()) { segment in
                     goalHistoryRow(segment)
                 }
-                .programRow()
+                .formRow()
             } header: {
-                CoachingSectionTitle("Historique des objectifs")
+                FormHeader("Historique des objectifs")
             }
 
             exceptionsSection
@@ -206,41 +203,18 @@ private struct ProgramContent: View {
             checkInsSection
 
             Section {
-                Button {
-                    appState.showingCheckIn = true
-                } label: {
-                    Label("Faire le bilan maintenant", systemImage: "checklist")
-                        .font(Theme.font(15, .bold, relativeTo: .headline))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.borderless)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                Button("Faire le bilan maintenant") { appState.showingCheckIn = true }
+                    .buttonStyle(AppButtonStyle(kind: .secondary))
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             } footer: {
-                Text(footerText)
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 6)
+                FormFooter(footerText)
             }
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(.compact)
-        .themedBackground()
-        .font(Theme.body)
+        .appForm()
         .task(id: reloadKey) { reloadTrend() }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .goal(let focus):
-                NavigationStack {
-                    CoachingGoalEditor(profile: profile, initialFocus: focus, isSheet: true)
-                }
             case .targets:
                 CoachingTargetsEditor(profile: profile)
             case .weekdayTargets:
@@ -256,8 +230,7 @@ private struct ProgramContent: View {
         }
         .slideCover(isPresented: Binding(get: { goalFlowIsNew != nil },
                                               set: { if !$0 { goalFlowIsNew = nil } })) {
-            GoalFlowView(profile: profile, isNew: goalFlowIsNew ?? true,
-                         initialPage: DemoSupport.startSheet == "goal-rate" ? .target : .intro)
+            GoalFlowView(profile: profile, isNew: goalFlowIsNew ?? true)
         }
         .task {
             // CI screenshots: -startTab program -startSheet wizard | wizard-summary | goal-new | goal-rate
@@ -314,15 +287,8 @@ private struct ProgramContent: View {
                     Label("Ajouter une exception", systemImage: "pause.circle")
                 }
             } label: {
-                Image(systemName: "ellipsis")
+                RoundIcon(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    // MF: 40 pt disc, centred in the unchanged 44 pt target.
-                    .frame(width: 40, height: 40)
-                    .background(Theme.raised2, in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .accessibilityLabel("Options du programme")
         }
@@ -502,49 +468,26 @@ private struct ProgramContent: View {
                 .padding(.top, 6)
             cardHairline
                 .padding(.top, 22)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Button {
-                        wizard = .new
-                    } label: {
-                        CoachingChipLabel(title: "Nouveau programme", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .buttonStyle(.borderless)
-                    Button {
-                        wizard = .edit
-                    } label: {
-                        CoachingChipLabel(title: "Modifier", systemImage: "pencil")
-                    }
-                    .buttonStyle(.borderless)
+            // Adding an exception stays in its own section below and in the menu.
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    cardAction("Modifier", systemImage: "pencil") { wizard = .edit }
+                    cardAction("Nouveau", systemImage: "arrow.triangle.2.circlepath") { wizard = .new }
                 }
-                HStack(spacing: 6) {
-                    Button {
-                        sheet = .targets
-                    } label: {
-                        CoachingChipLabel(title: "Objectifs", systemImage: "target")
-                    }
-                    .buttonStyle(.borderless)
-                    Button {
-                        sheet = .exception(nil)
-                    } label: {
-                        CoachingChipLabel(title: "Exception", systemImage: "pause.circle")
-                    }
-                    .buttonStyle(.borderless)
+                GridRow {
+                    cardAction("Objectifs", systemImage: "target") { sheet = .targets }
+                    cardAction("Par jour", systemImage: "calendar") { sheet = .weekdayTargets }
                 }
-                Button {
-                    sheet = .weekdayTargets
-                } label: {
-                    CoachingChipLabel(title: "Objectifs par jour", systemImage: "calendar")
-                }
-                .buttonStyle(.borderless)
             }
             .padding(.top, 16)
         }
-        .padding(.horizontal, 16)
-        // Reference: card top 5 pt lower than the title would suggest (title stays in place).
-        .padding(.top, 15)
-        .padding(.bottom, 20)
+        .padding(16)
         .themedCard()
+    }
+
+    private func cardAction(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { CoachingChipLabel(title: title, systemImage: systemImage, fillsWidth: true) }
+            .buttonStyle(.borderless)
     }
 
     private var cardHairline: some View {
@@ -578,37 +521,26 @@ private struct ProgramContent: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             Text(figure.unit)
-                                .font(Theme.font(11, .medium, relativeTo: .caption2))
+                                .font(Theme.caption)
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         Text(figure.label)
-                            .font(Theme.font(11, .regular, relativeTo: .caption2))
+                            .font(Theme.caption)
                             .foregroundStyle(Theme.textTertiary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.top, 10)
+            .padding(.top, 14)
             cardHairline
-                .padding(.top, 10)
-            HStack(spacing: 6) {
-                Button {
-                    goalFlowIsNew = true
-                } label: {
-                    CoachingChipLabel(title: "Nouvel objectif", systemImage: "plus")
-                }
-                .buttonStyle(.borderless)
-                Button {
-                    goalFlowIsNew = false
-                } label: {
-                    CoachingChipLabel(title: "Modifier", systemImage: "pencil")
-                }
-                .buttonStyle(.borderless)
-                Spacer(minLength: 0)
+                .padding(.top, 16)
+            HStack(spacing: 8) {
+                cardAction("Modifier", systemImage: "pencil") { goalFlowIsNew = false }
+                cardAction("Nouveau", systemImage: "plus") { goalFlowIsNew = true }
             }
-            .padding(.top, 9)
+            .padding(.top, 16)
         }
-        .padding(12)
+        .padding(16)
         .themedCard()
     }
 
@@ -732,7 +664,7 @@ private struct ProgramContent: View {
                     }
                 }
             }
-            .programRow()
+            .formRow()
 
             Button {
                 sheet = .exception(nil)
@@ -742,14 +674,12 @@ private struct ProgramContent: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .buttonStyle(.borderless)
-            .programRow()
+            .formRow()
         } header: {
-            CoachingSectionTitle("Exceptions")
+            FormHeader("Exceptions")
         } footer: {
             if exceptions.isEmpty {
-                Text("Opération, maladie, voyage… Les jours d'une exception sont ignorés par l'estimation de la dépense.")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textTertiary)
+                FormFooter("Opération, maladie, voyage… Les jours d'une exception sont ignorés par l'estimation de la dépense.")
             }
         }
     }
@@ -802,12 +732,12 @@ private struct ProgramContent: View {
                 Text("Aucun bilan pour l'instant. Le premier aura lieu le \(CoachingFormat.weekdayDay(CoachingService.nextCheckInDate(profile: profile))).")
                     .font(Theme.callout)
                     .foregroundStyle(Theme.textTertiary)
-                    .programRow()
+                    .formRow()
             } else {
                 ForEach(weeklyCheckIns.prefix(Self.visibleCheckIns)) { checkIn in
                     ProgramCheckInRow(checkIn: checkIn, previous: previousTarget(before: checkIn))
                 }
-                .programRow()
+                .formRow()
                 if weeklyCheckIns.count > Self.visibleCheckIns {
                     NavigationLink {
                         ProgramCheckInHistoryView(checkIns: checkIns)
@@ -816,11 +746,11 @@ private struct ProgramContent: View {
                             .font(Theme.font(14, .medium, relativeTo: .subheadline))
                             .foregroundStyle(Theme.textSecondary)
                     }
-                    .programRow()
+                    .formRow()
                 }
             }
         } header: {
-            CoachingSectionTitle("Bilans")
+            FormHeader("Bilans")
         }
     }
 
@@ -892,20 +822,10 @@ private struct ProgramCheckInHistoryView: View {
                 ProgramCheckInRow(checkIn: checkIn,
                                   previous: ProgramCheckInRow.previousTarget(before: checkIn, in: checkIns))
             }
-            .programRow()
+            .formRow()
         }
-        .listStyle(.insetGrouped)
-        .themedBackground()
+        .appForm()
         .navigationTitle("Bilans")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-    }
-}
-
-private extension View {
-    /// Row of a Programme list group: raised background, hairline separators.
-    func programRow() -> some View {
-        listRowBackground(Theme.raised)
-            .listRowSeparatorTint(Theme.separator)
     }
 }

@@ -10,6 +10,7 @@ private enum RecipeEditorField: Hashable {
 struct RecipeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.slideCover) private var slideCover
 
     private let recipe: CustomFood?
 
@@ -80,55 +81,33 @@ struct RecipeEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                infoSection
-                    .customFoodsRow()
-                ingredientsSection
-                    .customFoodsRow()
-                weightSection
-                    .customFoodsRow()
-                if !ingredients.isEmpty {
-                    totalsSection
-                        .customFoodsRow()
-                }
-                if isEditing {
-                    Section {
-                        Button(role: .destructive) {
-                            showDeleteConfirm = true
-                        } label: {
-                            Label("Supprimer la recette", systemImage: "trash")
-                                .font(Theme.headline)
+                Group {
+                    infoSection
+                    ingredientsSection
+                    weightSection
+                    if !ingredients.isEmpty { totalsSection }
+                    if isEditing {
+                        Section {
+                            Button("Supprimer la recette", role: .destructive) { showDeleteConfirm = true }
                                 .foregroundStyle(Theme.overTarget)
-                                .frame(maxWidth: .infinity)
                         }
                     }
-                    .customFoodsRow()
                 }
-                Section {
-                    AttributionFooter()
-                }
-                .listRowBackground(Theme.background)
-                .listRowSeparator(.hidden)
+                .formRow()
+                Section { AttributionFooter() }
+                    .listRowBackground(Color.clear)
             }
-            .themedBackground()
-            .tint(Theme.textPrimary)
-            .font(Theme.body)
+            .appForm()
             .navigationTitle(isEditing ? "Modifier la recette" : "Nouvelle recette")
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enregistrer") { save() }
-                        .font(Theme.headline)
-                        .disabled(trimmedName.isEmpty && ingredients.isEmpty)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("OK") { focused = nil }
-                }
+                EditorToolbar(canSave: !(trimmedName.isEmpty && ingredients.isEmpty), onCancel: { dismiss() }, onSave: save)
+                KeyboardToolbar { focused = nil }
+            }
+            .task {
+                // Keyboard first: a new recipe starts with its name.
+                guard !isEditing, name.isEmpty else { return }
+                await SlideCoverMotion.untilSettled(slideCover)
+                focused = .name
             }
             .slideCover(isPresented: $showPicker) {
                 RecipeIngredientPicker(excludedID: recipe?.id) { ingredient in
@@ -154,7 +133,7 @@ struct RecipeEditor: View {
                         editingIngredient = nil
                     }
                 }
-                .presentationDetents([.medium, .large])
+                .appSheet([.large], background: Theme.background)
             }
             .sensoryFeedback(.success, trigger: addedTick)
             .confirmationDialog("Supprimer cette recette ?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -173,20 +152,12 @@ struct RecipeEditor: View {
             TextField("Nom de la recette (obligatoire)", text: $name)
                 .focused($focused, equals: .name)
                 .textInputAutocapitalization(.sentences)
-                .customFoodsInputField(minHeight: 40)
-                .padding(.vertical, 4)
-            HStack(spacing: 8) {
-                Text("Nombre de portions")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textBody)
-                Spacer()
-                TextField("1", text: $servingsText)
-                    .focused($focused, equals: .servings)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .customFoodsInputField(minHeight: 34)
-                    .frame(maxWidth: 64)
+            HStack(spacing: 12) {
+                FieldRow("Portions") {
+                    TextField("1", text: $servingsText)
+                        .focused($focused, equals: .servings)
+                        .keyboardType(.decimalPad)
+                }
                 Stepper("Nombre de portions", onIncrement: {
                     servingsText = CustomFoodsNumber.text((servings + 1).rounded(.down), maxFractionDigits: 1)
                 }, onDecrement: {
@@ -197,13 +168,11 @@ struct RecipeEditor: View {
             }
             TextField("Libellé d'une portion (ex. 1 part, 1 bol)", text: $servingLabel)
                 .focused($focused, equals: .servingLabel)
-                .customFoodsInputField(minHeight: 40)
-                .padding(.vertical, 4)
         } header: {
-            CustomFoodsSectionHeader("Recette")
+            FormHeader("Recette")
         } footer: {
             if showValidation && trimmedName.isEmpty {
-                CustomFoodsFooterText("Le nom est obligatoire.", color: Theme.overTarget)
+                FormFooter("Le nom est obligatoire.", color: Theme.overTarget)
             }
         }
     }
@@ -211,20 +180,8 @@ struct RecipeEditor: View {
     private var ingredientsSection: some View {
         Section {
             if ingredients.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "basket")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(Theme.textTertiary)
-                    Text("Aucun ingrédient")
-                        .font(Theme.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Ajoutez les ingrédients et leur quantité crue.")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                Text("Ajoutez les ingrédients et leur quantité crue.")
+                    .foregroundStyle(Theme.textTertiary)
             } else {
                 ForEach(ingredients) { ingredient in
                     Button {
@@ -246,52 +203,42 @@ struct RecipeEditor: View {
                 focused = nil
                 showPicker = true
             } label: {
-                CustomFoodsAddLabel(title: "Ajouter un ingrédient")
+                Label("Ajouter un ingrédient", systemImage: "plus")
+                    .font(Theme.font(16, .medium, relativeTo: .body))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } header: {
-            CustomFoodsSectionHeader(
+            FormHeader(
                 "Ingrédients",
                 trailing: ingredients.isEmpty ? nil : "\(Formatters.number(rawGrams, maxFractionDigits: 0)) g"
             )
         } footer: {
             if showValidation && ingredients.isEmpty {
-                CustomFoodsFooterText("Ajoutez au moins un ingrédient.", color: Theme.overTarget)
+                FormFooter("Ajoutez au moins un ingrédient.", color: Theme.overTarget)
             } else if !ingredients.isEmpty {
-                CustomFoodsFooterText("Touchez un ingrédient pour modifier sa quantité, balayez pour le supprimer.")
+                FormFooter("Touchez un ingrédient pour modifier sa quantité, balayez pour le supprimer.")
             }
         }
     }
 
     private var weightSection: some View {
         Section {
-            HStack(spacing: 8) {
-                Text("Poids total cuit")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textBody)
-                Spacer()
+            FieldRow("Poids total cuit", unit: "g") {
                 TextField(Formatters.number(rawGrams, maxFractionDigits: 0), text: $cookedWeightText)
                     .focused($focused, equals: .cookedWeight)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .customFoodsInputField(minHeight: 34)
-                    .frame(maxWidth: 110)
-                Text("g")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textTertiary)
             }
             if cookedWeight != nil {
                 Button("Utiliser la somme des ingrédients") {
                     cookedWeightText = ""
                 }
-                .font(Theme.callout)
-                .foregroundStyle(Theme.textPrimary)
             }
         } header: {
-            CustomFoodsSectionHeader("Cuisson")
+            FormHeader("Cuisson")
         } footer: {
-            CustomFoodsFooterText("Facultatif. La cuisson fait varier le poids (évaporation, absorption d'eau) : pesez le plat fini pour des valeurs pour 100 g exactes. Par défaut : somme des ingrédients.")
+            FormFooter("Facultatif. La cuisson fait varier le poids (évaporation, absorption d'eau) : pesez le plat fini pour des valeurs pour 100 g exactes. Par défaut : somme des ingrédients.")
         }
     }
 
@@ -307,33 +254,21 @@ struct RecipeEditor: View {
             if total > 0 {
                 summaryBlock("Pour 100 g", values: sum.scaled(by: 100 / total))
             }
-            HStack {
-                Text("Recette entière")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textSecondary)
-                Spacer()
-                KcalLabel(kcal: sum.calories, font: Theme.font(14, .medium, relativeTo: .callout), color: Theme.textPrimary)
-                Text("· \(Formatters.number(total, maxFractionDigits: 0)) g")
-                    .font(Theme.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textTertiary)
-            }
+            InfoRow(label: "Recette entière", value: "\(Formatters.kcal(sum.calories)) · \(CoachingFormat.grams(total))")
         } header: {
-            CustomFoodsSectionHeader("Valeurs nutritionnelles")
+            FormHeader("Valeurs nutritionnelles")
         }
     }
 
-    /// Caption line + 4-column summary, edge to edge between hairlines.
     private func summaryBlock(_ title: String, values: NutrientValues) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(Theme.caption)
-                .foregroundStyle(Theme.textTertiary)
+                .font(Theme.callout)
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
             CustomFoodsMacroSummary(values: values)
-                .padding(.horizontal, -8)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     // MARK: - Actions
@@ -380,37 +315,8 @@ private struct RecipeIngredientRow: View {
     let ingredient: RecipeIngredient
 
     var body: some View {
-        let values = ingredient.per100.forGrams(ingredient.grams)
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(ingredient.name)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .foregroundStyle(Theme.textBody)
-                    .lineLimit(2)
-                HStack(spacing: 9) {
-                    Text("\(Formatters.number(ingredient.grams, maxFractionDigits: 1)) g")
-                        .foregroundStyle(Theme.textTertiary)
-                    macroValue("P", values.protein, Theme.protein)
-                    macroValue("G", values.carbs, Theme.carbs)
-                    macroValue("L", values.fat, Theme.fat)
-                }
-                .font(Theme.caption)
-                .monospacedDigit()
-            }
-            Spacer(minLength: 8)
-            KcalLabel(kcal: values.calories, font: Theme.font(14, .medium, relativeTo: .callout), color: Theme.textBody)
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func macroValue(_ letter: String, _ grams: Double, _ color: Color) -> some View {
-        HStack(spacing: 2) {
-            Text(letter)
-                .font(Theme.font(12, .bold, relativeTo: .caption))
-                .foregroundStyle(color)
-            Text(Formatters.number(grams, maxFractionDigits: grams < 10 ? 1 : 0))
-                .foregroundStyle(Theme.textTertiary)
-        }
+        FoodRowView(item: FoodItem(source: .custom, ref: nil, name: ingredient.name, per100: ingredient.per100),
+                    grams: ingredient.grams)
     }
 }
 
@@ -427,6 +333,8 @@ private struct RecipeIngredientPicker: View {
     @State private var results: [FoodItem] = []
     @State private var isSearching = false
     @State private var selected: FoodItem?
+    @FocusState private var isSearchFocused: Bool
+    @Environment(\.slideCover) private var slideCover
 
     init(excludedID: UUID?, onAdd: @escaping (RecipeIngredient) -> Void) {
         self.excludedID = excludedID
@@ -446,83 +354,50 @@ private struct RecipeIngredientPicker: View {
         NavigationStack {
             List {
                 let custom = matchingCustom
-                if !custom.isEmpty {
-                    Section {
-                        ForEach(custom) { item in
-                            resultButton(item)
-                        }
-                    } header: {
-                        CustomFoodsSectionHeader(trimmedQuery.isEmpty ? "Mes aliments & recettes" : "Mes aliments")
-                    }
-                    .customFoodsRow()
-                }
-
-                if !trimmedQuery.isEmpty {
-                    if !FoodDatabase.shared.isAvailable {
+                Group {
+                    if !custom.isEmpty {
                         Section {
-                            Label(FoodDatabase.shared.openError ?? "Base d'aliments indisponible.", systemImage: "exclamationmark.triangle")
-                                .font(Theme.callout)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .customFoodsRow()
-                    } else if !results.isEmpty {
-                        Section {
-                            ForEach(results) { item in
-                                resultButton(item)
-                            }
+                            ForEach(custom) { resultButton($0) }
                         } header: {
-                            CustomFoodsSectionHeader("OpenNutrition", trailing: results.count == 1 ? "1 résultat" : "\(results.count) résultats")
+                            FormHeader("Mes aliments et recettes")
                         }
-                        .customFoodsRow()
-                    } else if !isSearching && custom.isEmpty {
-                        ThemedUnavailableView.search(text: trimmedQuery)
-                            .listRowBackground(Theme.background)
-                            .listRowSeparator(.hidden)
                     }
-                } else if custom.isEmpty {
-                    ContentUnavailableView {
-                        Label {
-                            Text("Rechercher un ingrédient")
-                                .font(Theme.title)
-                                .foregroundStyle(Theme.textPrimary)
-                        } icon: {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(Theme.textTertiary)
+                    if !trimmedQuery.isEmpty {
+                        if !FoodDatabase.shared.isAvailable {
+                            Section {
+                                Label(FoodDatabase.shared.openError ?? "Base d'aliments indisponible.", systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        } else if !results.isEmpty {
+                            Section {
+                                ForEach(results) { resultButton($0) }
+                            } header: {
+                                FormHeader("Résultats", trailing: "\(results.count)")
+                            }
                         }
-                    } description: {
-                        Text("Tapez le nom d'un aliment, par exemple « riz basmati » ou « poulet ».")
-                            .font(Theme.callout)
-                            .foregroundStyle(Theme.textSecondary)
                     }
-                    .listRowBackground(Theme.background)
-                    .listRowSeparator(.hidden)
                 }
+                .formRow()
 
-                Section {
+                Group {
+                    if !trimmedQuery.isEmpty, results.isEmpty, custom.isEmpty, !isSearching {
+                        ThemedUnavailableView.search(text: trimmedQuery)
+                    } else if trimmedQuery.isEmpty, custom.isEmpty {
+                        ThemedUnavailableView(title: "Rechercher un ingrédient", systemImage: "magnifyingglass",
+                                              description: "Tapez le nom d'un aliment, par exemple « riz basmati » ou « poulet ».")
+                    }
                     AttributionFooter()
                 }
-                .listRowBackground(Theme.background)
+                .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
-            .listStyle(.plain)
-            .themedBackground()
-            .tint(Theme.textPrimary)
-            .overlay(alignment: .top) {
-                if isSearching && results.isEmpty {
-                    ProgressView()
-                        .tint(Theme.textSecondary)
-                        .padding(.top, 24)
-                }
-            }
+            .appForm()
+            .searchHeader("Aliment, plat, marque…", text: $query, isFocused: $isSearchFocused)
             .navigationTitle("Ajouter un ingrédient")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Aliment, plat, marque…")
-            .autocorrectionDisabled()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                        .foregroundStyle(Theme.textSecondary)
-                }
+            .toolbar { EditorToolbar(cancelTitle: "Fermer", onCancel: { dismiss() }) }
+            .task {
+                await SlideCoverMotion.untilSettled(slideCover)
+                isSearchFocused = true
             }
             .task(id: trimmedQuery) {
                 await runSearch(trimmedQuery)
@@ -549,7 +424,7 @@ private struct RecipeIngredientPicker: View {
         Button {
             selected = item
         } label: {
-            RecipePickerRow(item: item)
+            FoodRowView(item: item, grams: 100)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -576,57 +451,6 @@ private struct RecipeIngredientPicker: View {
         guard !Task.isCancelled else { return }
         results = foods.map(\.item)
         isSearching = false
-    }
-}
-
-private struct RecipePickerRow: View {
-    let item: FoodItem
-
-    private var subtitle: String {
-        var parts: [String] = []
-        if let brand = item.brand, !brand.isEmpty { parts.append(brand) }
-        if item.source == .custom {
-            parts.append(FoodSource.custom.label)
-        } else if let kind = item.kind {
-            parts.append(kind.label)
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            FoodIconView(item: item, size: 32)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .foregroundStyle(Theme.textBody)
-                    .lineLimit(2)
-                detailLine
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "plus")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 26, height: 26)
-                .overlay(Circle().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline))
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var detailLine: some View {
-        HStack(spacing: 4) {
-            KcalLabel(kcal: item.per100.calories, color: Theme.textBody)
-            Text("/ 100 \(item.unitSymbol)")
-                .foregroundStyle(Theme.textTertiary)
-            if !subtitle.isEmpty {
-                Text("·")
-                    .foregroundStyle(Theme.textQuaternary)
-                Text(subtitle)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .font(Theme.caption)
-        .lineLimit(1)
     }
 }
 
@@ -686,68 +510,31 @@ private struct RecipeIngredientAmountView: View {
 
     var body: some View {
         Form {
-            Section {
-                Text(name)
-                    .font(Theme.title)
-                    .foregroundStyle(Theme.textPrimary)
-                HStack(spacing: 8) {
-                    Text("Quantité")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textBody)
-                    Spacer()
-                    TextField("100", text: $gramsText)
-                        .focused($fieldFocused)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .customFoodsInputField()
-                        .frame(maxWidth: 110)
-                    Text(unitSymbol)
-                        .font(Theme.callout)
-                        .foregroundStyle(Theme.textTertiary)
+            Group {
+                Section {
+                    FieldRow("Quantité", unit: unitSymbol) {
+                        TextField("100", text: $gramsText)
+                            .focused($fieldFocused)
+                            .keyboardType(.decimalPad)
+                    }
+                    chipsRow
+                } header: {
+                    FormHeader(name)
+                } footer: {
+                    FormFooter("Quantité crue, telle qu'utilisée dans la recette.")
                 }
-                chipsRow
-            } footer: {
-                CustomFoodsFooterText("Quantité crue / telle qu'utilisée dans la recette.")
-            }
-            .customFoodsRow()
 
-            Section {
-                CustomFoodsMacroSummary(values: per100.forGrams(grams ?? 0))
-                    .padding(.horizontal, -8)
-            } header: {
-                CustomFoodsSectionHeader("Apport")
-            }
-            .customFoodsRow()
-
-            Section {
-                Button {
-                    confirm()
-                } label: {
-                    Text(confirmTitle)
+                Section {
+                    CustomFoodsMacroSummary(values: per100.forGrams(grams ?? 0))
+                        .padding(.vertical, 6)
                 }
-                .buttonStyle(CustomFoodsPrimaryButtonStyle())
-                .disabled(grams == nil)
             }
-            .listRowBackground(Theme.background)
-            .listRowInsets(EdgeInsets())
+            .formRow()
         }
-        .themedBackground()
-        .tint(Theme.textPrimary)
+        .appForm()
         .navigationTitle("Quantité")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsCancel {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(confirmTitle) { confirm() }
-                    .font(Theme.headline)
-                    .disabled(grams == nil)
-            }
+            EditorToolbar(saveTitle: confirmTitle, canSave: grams != nil, onCancel: showsCancel ? { dismiss() } : nil, onSave: confirm)
         }
         .onAppear { fieldFocused = true }
     }
@@ -756,7 +543,7 @@ private struct RecipeIngredientAmountView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(chips) { chip in
-                    CustomFoodsChip(title: chip.label, isSelected: isSelected(chip)) {
+                    Chip(title: chip.label, isSelected: isSelected(chip)) {
                         gramsText = CustomFoodsNumber.text(chip.grams, maxFractionDigits: 1)
                     }
                 }

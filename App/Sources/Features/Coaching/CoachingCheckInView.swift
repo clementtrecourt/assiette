@@ -33,28 +33,23 @@ struct CoachingCheckInView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                header
-                if let snapshot, let proposal {
-                    expenditureCard(snapshot)
-                    weekCard(snapshot)
-                    programCard(snapshot, proposal: proposal)
-                } else {
-                    ProgressView()
-                        .tint(Theme.textTertiary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 60)
-                }
+        ToolPage(title: "Bilan de la semaine") {
+            Text(CoachingFormat.longDay(.now)).foregroundStyle(Theme.textSecondary)
+            if let snapshot, let proposal {
+                expenditureCard(snapshot)
+                weekCard(snapshot)
+                programCard(snapshot, proposal: proposal)
+            } else {
+                ProgressView()
+                    .tint(Theme.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+        } footer: {
+            bottomBar
         }
-        .background(Theme.background.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .task { load() }
         .sensoryFeedback(.selection, trigger: stepTick)
-        .presentationBackground(Theme.background)
     }
 
     private func load() {
@@ -62,39 +57,6 @@ struct CoachingCheckInView: View {
         let snapshot = CoachingService.snapshot(profile: profile, context: modelContext)
         self.snapshot = snapshot
         base = CoachingService.proposal(snapshot: snapshot, profile: profile, steerToGoalWeight: true)
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Bilan de la semaine")
-                    .font(Theme.font(26, .bold, relativeTo: .title))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(CoachingFormat.longDay(.now))
-                    .font(Theme.font(13, .medium, relativeTo: .subheadline))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            Spacer()
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 34, height: 34)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Fermer")
-        }
-        .padding(.top, 20)
-        .padding(.bottom, 6)
     }
 
     // MARK: - Expenditure
@@ -144,7 +106,7 @@ struct CoachingCheckInView: View {
                     .padding(.top, 8)
             }
         }
-        .padding(12)
+        .padding(14)
         .themedCard()
     }
 
@@ -196,7 +158,7 @@ struct CoachingCheckInView: View {
                     .foregroundStyle(intake.logged >= 5 ? Theme.textPrimary : Theme.textSecondary)
             }
         }
-        .padding(12)
+        .padding(14)
         .themedCard()
     }
 
@@ -257,7 +219,7 @@ struct CoachingCheckInView: View {
                     .padding(.top, 2)
             }
         }
-        .padding(12)
+        .padding(14)
         .themedCard()
     }
 
@@ -332,12 +294,7 @@ struct CoachingCheckInView: View {
             withAnimation(.quick) { adjustment += delta }
             stepTick += 1
         } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 34, height: 34)
-                .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            RoundIcon(systemName: systemImage, size: 36)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(delta < 0 ? "Retirer 50 kcal" : "Ajouter 50 kcal")
@@ -375,45 +332,17 @@ struct CoachingCheckInView: View {
     // MARK: - Bottom bar
 
     private var bottomBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                dismiss()
-            } label: {
-                Text("Plus tard")
-                    .font(Theme.font(15, .bold, relativeTo: .headline))
-                    .foregroundStyle(Theme.textBody)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                applyProposal()
-            } label: {
-                Text("Appliquer")
-                    .font(Theme.font(15, .bold, relativeTo: .headline))
-                    .foregroundStyle(Theme.onAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(proposal == nil)
-            .opacity(proposal == nil ? 0.5 : 1)
+        HStack(spacing: 10) {
+            Button("Plus tard") { dismiss() }
+                .buttonStyle(AppButtonStyle(kind: .secondary, size: .large))
+            Button("Appliquer", action: applyProposal)
+                .buttonStyle(AppButtonStyle(size: .large))
+                .disabled(proposal == nil)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.top, 10)
         .padding(.bottom, 8)
         .background(Theme.background)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.separator).frame(height: Theme.hairline)
-        }
     }
 
     private func applyProposal() {

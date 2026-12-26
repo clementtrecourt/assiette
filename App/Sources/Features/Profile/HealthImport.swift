@@ -174,7 +174,7 @@ struct HealthSyncModifier: ViewModifier {
     }
 }
 
-/// Profil › Données › Apple Santé.
+/// Profil › Intégrations › Apple Santé.
 struct HealthImportSettings: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
@@ -194,44 +194,44 @@ struct HealthImportSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Text("Assiette lit vos pesées et vos totaux nutritionnels quotidiens enregistrés dans Santé, par exemple par MacroFactor. Ils servent à la tendance de poids et au calcul de la dépense. Un jour noté dans Assiette remplace celui de Santé. Assiette lit aussi le sommeil, la VFC, la fréquence cardiaque au repos et l’activité, envoyés avec l’archive au serveur personnel pour le bilan de récupération. Rien n’est écrit dans Santé.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textSecondary)
-                if !HealthImport.isAvailable {
-                    Text("Santé n’est pas disponible sur cet appareil.")
-                } else if enabled {
-                    Button(syncing ? "Synchronisation…" : "Synchroniser maintenant") { Task { await sync() } }
-                        .disabled(syncing)
-                    Button("Déconnecter", role: .destructive) { HealthImport.disconnect() }
-                } else {
-                    Button("Connecter Apple Santé") { Task { await connect() } }
-                        .disabled(syncing)
-                }
-            } header: {
-                ProfileSectionHeader("Apple Santé")
-            } footer: {
-                ProfileSectionFooter(statusText)
-            }
-
-            if enabled || !healthDays.isEmpty {
+            Group {
                 Section {
-                    LabeledContent("Jours de repas importés", value: "\(healthDays.count)")
-                    LabeledContent("Jours de récupération", value: "\(recoveryCount)")
-                    if let range = importedRange { LabeledContent("Période", value: range) }
-                    LabeledContent("Pesées dans Assiette", value: "\(weights.count)")
+                    if !HealthImport.isAvailable {
+                        Text("Santé n’est pas disponible sur cet appareil.").foregroundStyle(Theme.textSecondary)
+                    } else if enabled {
+                        Button(syncing ? "Synchronisation…" : "Synchroniser maintenant") { Task { await sync() } }
+                            .disabled(syncing)
+                        Button("Déconnecter", role: .destructive) { HealthImport.disconnect() }
+                            .foregroundStyle(Theme.overTarget)
+                    } else {
+                        Button("Connecter Apple Santé") { Task { await connect() } }
+                            .disabled(syncing)
+                    }
                 } header: {
-                    ProfileSectionHeader("Données importées")
+                    FormHeader("Connexion")
+                } footer: {
+                    FormFooter("\(statusText)\n\nAssiette lit vos pesées et vos totaux nutritionnels quotidiens enregistrés dans Santé, par exemple par MacroFactor. Ils servent à la tendance de poids et au calcul de la dépense. Un jour noté dans Assiette remplace celui de Santé. Assiette lit aussi le sommeil, la VFC, la fréquence cardiaque au repos et l’activité, envoyés avec l’archive au serveur personnel pour le bilan de récupération. Rien n’est écrit dans Santé.")
+                }
+
+                if enabled || !healthDays.isEmpty {
+                    Section {
+                        InfoRow(label: "Jours de repas", value: "\(healthDays.count)")
+                        InfoRow(label: "Jours de récupération", value: "\(recoveryCount)")
+                        InfoRow(label: "Pesées dans Assiette", value: "\(weights.count)")
+                        if let range = importedRange { InfoRow(label: "Période", value: range) }
+                    } header: {
+                        FormHeader("Données importées")
+                    }
+                }
+
+                if let profile {
+                    expenditureSection(profile)
                 }
             }
-
-            if let profile {
-                expenditureSection(profile)
-            }
+            .formRow()
         }
-        .scrollDismissesKeyboard(.interactively)
+        .appForm()
         .navigationTitle("Apple Santé")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(healthDays.count)|\(weights.count)|\(profile?.expenditureAnchorKcal ?? 0)") {
             refreshEstimate()
         }
@@ -242,23 +242,25 @@ struct HealthImportSettings: View {
     @ViewBuilder
     private func expenditureSection(_ profile: UserProfile) -> some View {
         Section {
-            LabeledContent("Estimation d’Assiette", value: engineExpenditure.map { Formatters.kcal($0) } ?? "–")
+            InfoRow(label: "Estimation d’Assiette", value: engineExpenditure.map { Formatters.kcal($0) } ?? "–")
             ProfileNumberField("Dépense MacroFactor", value: $anchorKcal, unit: "kcal", maxFractionDigits: 0,
                                placeholder: "2400")
             Button("Repartir de cette dépense aujourd’hui") { applyAnchor(profile) }
+                .foregroundStyle((1000...6000).contains(anchorKcal ?? 0) ? Theme.textPrimary : Theme.textQuaternary)
                 .disabled(!(1000...6000).contains(anchorKcal ?? 0))
             if let kcal = profile.expenditureAnchorKcal, let date = profile.expenditureAnchorDate {
-                LabeledContent("Recalée le \(date.formatted(.dateTime.day().month()))", value: Formatters.kcal(kcal))
+                InfoRow(label: "Recalée le \(date.formatted(.dateTime.day().month()))", value: Formatters.kcal(kcal))
                 Button("Annuler le recalage", role: .destructive) {
                     profile.expenditureAnchorKcal = nil
                     profile.expenditureAnchorDate = nil
                     try? context.save()
                 }
+                .foregroundStyle(Theme.overTarget)
             }
         } header: {
-            ProfileSectionHeader("Dépense")
+            FormHeader("Dépense")
         } footer: {
-            ProfileSectionFooter("Santé ne contient pas la dépense calculée par MacroFactor. Assiette la recalcule avec le même principe à partir de l’historique, avec un écart possible d’une centaine de kcal. Pour garder exactement celle de MacroFactor, saisissez la valeur affichée aujourd’hui dans MacroFactor : Assiette repart de ce chiffre et l’ajuste ensuite avec vos repas et vos pesées.")
+            FormFooter("Santé ne contient pas la dépense calculée par MacroFactor. Assiette la recalcule avec le même principe à partir de l’historique, avec un écart possible d’une centaine de kcal. Pour garder exactement celle de MacroFactor, saisissez la valeur affichée aujourd’hui dans MacroFactor : Assiette repart de ce chiffre et l’ajuste ensuite avec vos repas et vos pesées.")
         }
     }
 

@@ -93,10 +93,9 @@ struct NutritionTableView: View {
 
                 if showAll {
                     ForEach(groups) { entry in
-                        Text(entry.group.label.uppercased())
-                            .font(Theme.label)
-                            .tracking(0.6)
-                            .foregroundStyle(Theme.textTertiary)
+                        Text(entry.group.label)
+                            .font(Theme.headline)
+                            .foregroundStyle(Theme.textPrimary)
                             .padding(.top, 14)
                             .padding(.bottom, 6)
                         ForEach(Array(entry.keys.enumerated()), id: \.element) { index, key in

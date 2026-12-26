@@ -34,11 +34,12 @@ struct ProfileView: View {
 
 /// Settings pages of the Profil tab.
 enum ProfilePage: Hashable {
-    case account, dashboard, journal, program, foods, data, about
+    case account, integrations, dashboard, journal, program, foods, data, about
 
     var title: String {
         switch self {
         case .account: "Compte"
+        case .integrations: "Intégrations"
         case .dashboard: "Accueil"
         case .journal: "Journal"
         case .program: "Programme"
@@ -59,7 +60,9 @@ struct ProfilePageView: View {
         case .foods: CustomFoodsListView(pickContext: nil)
         case .about: ProfileAboutView()
         case .dashboard, .journal: ProfileFeatureSettingsView(page: page)
-        case .account, .program, .data: ProfileSettingsForm(profile: profile, page: page)
+        case .integrations: ProfileIntegrationsView()
+        case .data: ProfileDataView()
+        case .account, .program: ProfileSettingsForm(profile: profile, page: page)
         }
     }
 }
@@ -92,8 +95,7 @@ private struct ProfileHome: View {
                 ProfileGroup {
                     ProfileNavRow(title: "Compte", systemImage: "person.crop.circle", value: .account)
                     ProfileGroupDivider()
-                    // Apple Santé import lives on the Données page.
-                    ProfileNavRow(title: "Intégrations", systemImage: "arrow.triangle.2.circlepath", value: .data)
+                    ProfileNavRow(title: "Intégrations", systemImage: "arrow.triangle.2.circlepath", value: .integrations)
                     ProfileGroupDivider()
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -187,24 +189,21 @@ struct ProfileGroupTitle: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title)
-            .font(Theme.font(20, .semibold, relativeTo: .title2))
-            .foregroundStyle(Theme.textPrimary)
+        SectionTitle(title)
             .padding(.horizontal, 16)
             .padding(.top, 30)
             // MF: card top 33-34 pt under the heading cap.
             .padding(.bottom, 13)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Rounded raised group of rows (radius 12, 16 pt side margins).
+/// Rounded raised group of rows (16 pt side margins).
 struct ProfileGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .padding(.horizontal, 16)
     }
 }
@@ -224,23 +223,26 @@ struct ProfileGroupDivider: View {
 struct ProfileRowLabel: View {
     let title: String
     let systemImage: String
-    var accessory = "chevron.right"
+    var accessory: String? = "chevron.right"
+    var color: Color = Theme.textPrimary
 
     var body: some View {
         HStack(spacing: 0) {
             Image(systemName: systemImage)
                 .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(color)
                 .frame(width: 66)
             Text(title)
                 .font(Theme.font(17, .regular, relativeTo: .body))
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(color)
             Spacer(minLength: 8)
-            Image(systemName: accessory)
-                .font(.system(size: accessory == "chevron.right" ? 15 : 18, weight: .semibold))
-                // Reference: dim accessory (#484848 on the #1F1F1F card), 28 pt from the card edge.
-                .foregroundStyle(Color.white.opacity(0.2))
-                .padding(.trailing, 28)
+            if let accessory {
+                Image(systemName: accessory)
+                    .font(.system(size: accessory == "chevron.right" ? 15 : 18, weight: .semibold))
+                    // Reference: dim accessory (#484848 on the #1F1F1F card), 28 pt from the card edge.
+                    .foregroundStyle(Color.white.opacity(0.2))
+                    .padding(.trailing, 28)
+            }
         }
         .frame(minHeight: 63)
         .contentShape(Rectangle())
@@ -260,24 +262,21 @@ struct ProfileNavRow: View {
     }
 }
 
+/// "Compte" and "Programme" pages.
 private struct ProfileSettingsForm: View {
+    private enum Flow: String, Identifiable {
+        case goal, program
+        var id: Self { self }
+    }
+
     @Environment(\.modelContext) private var modelContext
     let profile: UserProfile
     let page: ProfilePage
 
     static let nameKey = "profile.displayName"
     @AppStorage(nameKey) private var displayName = ""
-
-    @State private var showImporter = false
-    @State private var pendingBackup: ProfileBackup?
-    @State private var showImportChoice = false
-    @State private var showEraseConfirm = false
-    @State private var alertTitle = ""
-    @State private var alertMessage: String?
-    @State private var successTrigger = 0
-    @State private var warningTrigger = 0
-
     @AppStorage(CoachingSettings.collaborativeKey) private var collaborative = false
+    @State private var flow: Flow?
 
     private static let currentYear = Calendar.current.component(.year, from: .now)
     private static let years: [Int] = Array((currentYear - 100)...(currentYear - 10)).reversed()
@@ -297,7 +296,7 @@ private struct ProfileSettingsForm: View {
         )
     }
 
-    /// Plain binding (no recompute), for manual targets.
+    /// Plain binding (no recompute).
     private func plain<T>(_ keyPath: ReferenceWritableKeyPath<UserProfile, T>) -> Binding<T> {
         Binding(
             get: { profile[keyPath: keyPath] },
@@ -307,36 +306,227 @@ private struct ProfileSettingsForm: View {
 
     var body: some View {
         Form {
-            switch page {
-            case .account:
-                summarySection
-                    .profileListRow()
-                nameSection
-                    .profileListRow()
-                personalSection
-                    .profileListRow()
-            case .program:
-                programSection
-                    .profileListRow()
-            case .data:
-                dataSection
-                    .profileListRow()
-            case .foods, .about, .dashboard, .journal:
-                EmptyView()
+            Group {
+                if page == .account {
+                    nameSection
+                    personalSection
+                } else {
+                    programSection
+                    targetsSection
+                    otherTargetsSection
+                }
+            }
+            .formRow()
+        }
+        .appForm()
+        .navigationTitle(page.title)
+        .toolbar { KeyboardToolbar { ProfileKeyboard.dismiss() } }
+        .slideCover(item: $flow) { flow in
+            switch flow {
+            case .goal: GoalFlowView(profile: profile, isNew: false)
+            case .program: ProgramWizardView(profile: profile, entry: .edit)
             }
         }
+    }
+
+    // MARK: - Compte
+
+    private var bmi: Double {
+        let m = profile.heightCm / 100
+        return m > 0 ? profile.weightKg / (m * m) : 0
+    }
+
+    private var nameSection: some View {
+        Section {
+            TextField("Prénom ou pseudo", text: $displayName)
+                .textContentType(.givenName)
+                .submitLabel(.done)
+        } header: {
+            FormHeader("Nom affiché")
+        }
+    }
+
+    private var personalSection: some View {
+        Section {
+            Picker("Sexe", selection: binding(\.sex)) {
+                ForEach(Sex.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Année de naissance", selection: binding(\.birthYear)) {
+                ForEach(yearOptions, id: \.self) { Text(String($0)).tag($0) }
+            }
+            ProfileNumberField("Taille", value: binding(\.heightCm), unit: "cm", maxFractionDigits: 0)
+            ProfileNumberField("Poids", value: binding(\.weightKg), unit: "kg", maxFractionDigits: 1)
+            Picker("Activité", selection: binding(\.activity)) {
+                ForEach(ActivityLevel.allCases) { Text($0.label).tag($0) }
+            }
+            InfoRow(label: "IMC", value: Formatters.number(bmi, maxFractionDigits: 1))
+        } header: {
+            FormHeader("Mes informations")
+        } footer: {
+            FormFooter("\(profile.activity.detail). Enregistrez vos pesées avec le bouton + pour suivre votre évolution.")
+        }
+    }
+
+    private var yearOptions: [Int] {
+        Self.years.contains(profile.birthYear) ? Self.years : ([profile.birthYear] + Self.years).sorted(by: >)
+    }
+
+    // MARK: - Programme
+
+    private var mode: CoachingMode { CoachingMode.current(profile: profile, collaborative: collaborative) }
+
+    private var goalSummary: String {
+        guard profile.goal != .maintain else { return CoachingFormat.goalShort(profile.goal) }
+        return "\(CoachingFormat.goalShort(profile.goal)) · \(Formatters.number(profile.effectiveRatePercent, maxFractionDigits: 2)) %/sem."
+    }
+
+    /// The same two flows as on the Programme tab.
+    private var programSection: some View {
+        Section {
+            flowRow("Objectif", value: goalSummary, opens: .goal)
+            flowRow("Programme", value: mode.label, opens: .program)
+            if mode != .manual {
+                Picker("Jour du bilan", selection: plain(\.checkInWeekday)) {
+                    ForEach(CoachingFormat.mondayFirstWeekdays, id: \.self) { day in
+                        Text(CoachingFormat.capitalized(CoachingFormat.weekdayName(day))).tag(day)
+                    }
+                }
+            }
+        } header: {
+            FormHeader("Réglages")
+        }
+    }
+
+    private func flowRow(_ title: String, value: String, opens target: Flow) -> some View {
+        Button { flow = target } label: {
+            HStack(spacing: 10) {
+                Text(title)
+                Spacer(minLength: 8)
+                Text(value)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.2))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var targetsSection: some View {
+        Section {
+            InfoRow(label: "Calories", value: Formatters.kcal(profile.calorieTarget), dot: Theme.calories)
+            ForEach(Theme.macroOrder, id: \.self) { key in
+                InfoRow(label: key.label, value: CoachingFormat.grams(macroTarget(key)), dot: Theme.color(for: key))
+            }
+            ProfileMacroSplitView(protein: profile.proteinTarget, carbs: profile.carbsTarget, fat: profile.fatTarget)
+        } header: {
+            FormHeader("Objectifs de base")
+        } footer: {
+            FormFooter(targetsFooter)
+        }
+    }
+
+    private var otherTargetsSection: some View {
+        Section {
+            ProfileNumberField("Fibres", value: plain(\.fiberTarget), unit: "g", maxFractionDigits: 0, dot: Theme.fiber)
+            ProfileNumberField("Eau", value: plain(\.waterTargetMl), unit: "ml", maxFractionDigits: 0, dot: Theme.water)
+        } header: {
+            FormHeader("Fibres et eau")
+        }
+    }
+
+    private func macroTarget(_ key: NutrientKey) -> Double {
+        switch key {
+        case .carbohydrates: return profile.carbsTarget
+        case .protein: return profile.proteinTarget
+        default: return profile.fatTarget
+        }
+    }
+
+    private var targetsFooter: String {
+        switch mode {
+        case .manual:
+            return "Objectifs manuels : ils ne changent pas automatiquement. Modifiez-les dans Programme."
+        case .coached, .collaborative:
+            let next = CoachingFormat.weekdayDay(CoachingService.nextCheckInDate(profile: profile))
+            var text = "Mis à jour par le bilan hebdomadaire (prochain : \(next))."
+            if profile.initialExpenditure == nil {
+                let t = GoalCalculator.targets(for: profile)
+                text += " Dépense de départ : \(Formatters.kcal(t.tdee)) (formule de Mifflin-St Jeor), affinée ensuite avec vos repas et vos pesées."
+            }
+            return text
+        }
+    }
+}
+
+/// Settings page made of the same rows as the Profil root.
+private struct ProfileRowsPage<Content: View>: View {
+    let page: ProfilePage
+    let note: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                ProfileGroup { content }
+                ToolNote(note)
+                    .padding(.horizontal, 16)
+            }
+            .padding(.vertical, 16)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .buttonStyle(.plain)
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .font(Theme.body)
-        .listSectionSpacing(.compact)
-        .themedBackground()
-        .tint(Theme.accent)
-        .scrollDismissesKeyboard(.interactively)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("OK") { ProfileKeyboard.dismiss() }
+    }
+}
+
+/// Where data comes from and goes to.
+private struct ProfileIntegrationsView: View {
+    var body: some View {
+        ProfileRowsPage(page: .integrations, note: "Apple Santé apporte vos pesées et votre historique. La synchronisation envoie vos données vers votre propre serveur, seulement si vous l'activez.") {
+            NavigationLink { HealthImportSettings() } label: {
+                ProfileRowLabel(title: "Apple Santé", systemImage: "heart.fill")
+            }
+            ProfileGroupDivider()
+            NavigationLink { NutritionSyncSettings() } label: {
+                ProfileRowLabel(title: "Synchronisation serveur", systemImage: "server.rack")
+            }
+        }
+    }
+}
+
+/// Export, import and erase.
+private struct ProfileDataView: View {
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var showImporter = false
+    @State private var pendingBackup: ProfileBackup?
+    @State private var showImportChoice = false
+    @State private var showEraseConfirm = false
+    @State private var alertTitle = ""
+    @State private var alertMessage: String?
+    @State private var successTrigger = 0
+    @State private var warningTrigger = 0
+
+    var body: some View {
+        ProfileRowsPage(page: .data, note: "Vos données restent sur cet appareil, sauf si vous activez la synchronisation vers votre serveur ou partagez un export.") {
+            NavigationLink { ProfileExportView() } label: {
+                ProfileRowLabel(title: "Exporter mes données", systemImage: "square.and.arrow.up")
+            }
+            ProfileGroupDivider()
+            Button { showImporter = true } label: {
+                ProfileRowLabel(title: "Importer une sauvegarde", systemImage: "square.and.arrow.down")
+            }
+            ProfileGroupDivider()
+            Button {
+                warningTrigger += 1
+                showEraseConfirm = true
+            } label: {
+                ProfileRowLabel(title: "Effacer toutes les données", systemImage: "trash.fill", accessory: nil,
+                                color: Theme.overTarget)
             }
         }
         .backupImporter(isPresented: $showImporter) { result in
@@ -365,193 +555,6 @@ private struct ProfileSettingsForm: View {
         }
         .sensoryFeedback(.success, trigger: successTrigger)
         .sensoryFeedback(.warning, trigger: warningTrigger)
-    }
-
-    // MARK: - Sections
-
-    private var summarySection: some View {
-        Section {
-            HStack(spacing: 16) {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 52, height: 52)
-                    .background(Theme.raised, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(profile.sex.label), \(profile.age) ans")
-                        .font(Theme.title)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("\(Formatters.number(profile.heightCm, maxFractionDigits: 0)) cm · \(Formatters.number(profile.weightKg, maxFractionDigits: 1)) kg · IMC \(Formatters.number(bmi, maxFractionDigits: 1))")
-                        .font(Theme.callout)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("\(profile.goal.label) · Base : \(Formatters.kcal(profile.calorieTarget)) / jour")
-                        .font(Theme.callout)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .padding(.vertical, 6)
-        }
-    }
-
-    private var bmi: Double {
-        let m = profile.heightCm / 100
-        return m > 0 ? profile.weightKg / (m * m) : 0
-    }
-
-    private var nameSection: some View {
-        Section {
-            TextField("Prénom ou pseudo", text: $displayName)
-                .textContentType(.givenName)
-                .submitLabel(.done)
-                .foregroundStyle(Theme.textPrimary)
-        } header: {
-            ProfileSectionHeader("Nom affiché")
-        }
-    }
-
-    private var personalSection: some View {
-        Section {
-            Picker("Sexe", selection: binding(\.sex)) {
-                ForEach(Sex.allCases) { Text($0.label).tag($0) }
-            }
-            Picker("Année de naissance", selection: binding(\.birthYear)) {
-                ForEach(yearOptions, id: \.self) { Text(String($0)).tag($0) }
-            }
-            ProfileNumberField("Taille", value: binding(\.heightCm), unit: "cm", maxFractionDigits: 0)
-            ProfileNumberField("Poids", value: binding(\.weightKg), unit: "kg", maxFractionDigits: 1)
-            Picker("Activité", selection: binding(\.activity)) {
-                ForEach(ActivityLevel.allCases) { Text($0.label).tag($0) }
-            }
-        } header: {
-            ProfileSectionHeader("Mes informations")
-        } footer: {
-            ProfileSectionFooter("\(profile.activity.detail). Enregistrez vos pesées avec le bouton + pour suivre votre évolution.")
-        }
-    }
-
-    private var yearOptions: [Int] {
-        Self.years.contains(profile.birthYear) ? Self.years : ([profile.birthYear] + Self.years).sorted(by: >)
-    }
-
-    private var mode: CoachingMode { CoachingMode.current(profile: profile, collaborative: collaborative) }
-
-    private var programSummary: String {
-        var parts = [CoachingFormat.goalShort(profile.goal)]
-        if profile.goal != .maintain {
-            parts.append("\(Formatters.number(profile.effectiveRatePercent, maxFractionDigits: 2)) %/sem.")
-        }
-        parts.append(mode.adjective)
-        return parts.joined(separator: " · ")
-    }
-
-    /// Goal & program live in the Programme tab; here a shortcut to the editor, the current
-    /// targets (read-only) and the fiber / water preferences.
-    private var programSection: some View {
-        Section {
-            NavigationLink {
-                CoachingGoalEditor(profile: profile, initialFocus: .target, isSheet: false)
-            } label: {
-                LabeledContent {
-                    Text(programSummary)
-                        .font(Theme.callout)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                } label: {
-                    rowLabel("Objectif et programme", systemImage: "target")
-                }
-            }
-
-            ProfileTargetRow(title: "Calories", value: Formatters.kcal(profile.calorieTarget),
-                             color: Theme.calories)
-            ForEach(Theme.macroOrder, id: \.self) { key in
-                ProfileTargetRow(title: key.label, value: grams(macroTarget(key)), color: Theme.color(for: key))
-            }
-
-            ProfileMacroSplitView(protein: profile.proteinTarget, carbs: profile.carbsTarget, fat: profile.fatTarget)
-
-            ProfileNumberField("Fibres", value: plain(\.fiberTarget), unit: "g", maxFractionDigits: 0)
-            ProfileNumberField("Eau", value: plain(\.waterTargetMl), unit: "ml", maxFractionDigits: 0)
-        } header: {
-            ProfileSectionHeader("Objectifs de base")
-        } footer: {
-            ProfileSectionFooter(targetsFooter)
-        }
-    }
-
-    private func macroTarget(_ key: NutrientKey) -> Double {
-        switch key {
-        case .carbohydrates: return profile.carbsTarget
-        case .protein: return profile.proteinTarget
-        default: return profile.fatTarget
-        }
-    }
-
-    private var targetsFooter: String {
-        switch mode {
-        case .manual:
-            return "Objectifs manuels : ils ne changent pas automatiquement. Modifiez-les dans Objectif et programme."
-        case .coached, .collaborative:
-            let next = CoachingFormat.weekdayDay(CoachingService.nextCheckInDate(profile: profile))
-            var text = "Mis à jour par le bilan hebdomadaire (prochain : \(next))."
-            if profile.initialExpenditure == nil {
-                let t = GoalCalculator.targets(for: profile)
-                text += " Dépense de départ : \(Formatters.kcal(t.tdee)) (formule de Mifflin-St Jeor), affinée ensuite avec vos repas et vos pesées."
-            }
-            return text
-        }
-    }
-
-    private func grams(_ v: Double) -> String { "\(Formatters.number(v, maxFractionDigits: 0)) g" }
-
-    private var dataSection: some View {
-        Section {
-            NavigationLink {
-                NutritionSyncSettings()
-            } label: {
-                rowLabel("Synchronisation serveur", systemImage: "arrow.triangle.2.circlepath")
-            }
-            NavigationLink {
-                ProfileExportView()
-            } label: {
-                rowLabel("Exporter mes données", systemImage: "square.and.arrow.up")
-            }
-            Button {
-                showImporter = true
-            } label: {
-                rowLabel("Importer une sauvegarde", systemImage: "square.and.arrow.down")
-            }
-            NavigationLink {
-                HealthImportSettings()
-            } label: {
-                rowLabel("Apple Santé", systemImage: "heart")
-            }
-            Button(role: .destructive) {
-                warningTrigger += 1
-                showEraseConfirm = true
-            } label: {
-                rowLabel("Effacer toutes les données", systemImage: "trash", color: Theme.overTarget)
-            }
-        } header: {
-            ProfileSectionHeader("Données")
-        } footer: {
-            ProfileSectionFooter("Vos données restent sur cet appareil, sauf si vous activez la synchronisation vers votre serveur ou partagez un export.")
-        }
-    }
-
-    /// Settings row label: monochrome icon in a fixed column + body text.
-    private func rowLabel(_ title: String, systemImage: String, color: Color? = nil) -> some View {
-        Label {
-            Text(title)
-                .font(Theme.body)
-                .foregroundStyle(color ?? Theme.textBody)
-        } icon: {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(color ?? Theme.textSecondary)
-        }
     }
 
     // MARK: - Actions
@@ -615,40 +618,30 @@ private struct ProfileFeatureSettingsView: View {
     @AppStorage("today.headerShowsConsumed") private var journalShowsConsumed = false
     @AppStorage("today.hideFoodDetails") private var hideFoodDetails = false
     @AppStorage("today.hideEmptyHours") private var hideEmptyHours = false
+    @AppStorage("today.hideSuggestions") private var hideSuggestions = false
 
     var body: some View {
         Form {
-            switch page {
-            case .dashboard:
-                Section {
+            Section {
+                if page == .dashboard {
                     Toggle("Afficher le restant", isOn: $dashboardShowsRemaining)
                     Toggle("Comparer à la dépense", isOn: $balanceAgainstExpenditure)
-                } header: {
-                    ProfileSectionHeader("Affichage")
-                } footer: {
-                    ProfileSectionFooter("Le restant montre ce qu'il reste à manger plutôt que ce qui a été mangé. Le bilan énergétique est comparé à votre dépense estimée, ou sinon à votre objectif.")
-                }
-                .profileListRow()
-            default:
-                Section {
+                } else {
                     Toggle("Afficher le consommé", isOn: $journalShowsConsumed)
                     Toggle("Masquer les détails", isOn: $hideFoodDetails)
                     Toggle("Masquer les heures vides", isOn: $hideEmptyHours)
-                } header: {
-                    ProfileSectionHeader("Affichage")
-                } footer: {
-                    ProfileSectionFooter("Le bandeau du journal montre le consommé plutôt que le restant. Masquer les détails n'affiche que le nom des aliments.")
+                    Toggle("Masquer les suggestions", isOn: $hideSuggestions)
                 }
-                .profileListRow()
+            } header: {
+                FormHeader("Affichage")
+            } footer: {
+                FormFooter(page == .dashboard
+                    ? "Le restant montre ce qu'il reste à manger plutôt que ce qui a été mangé. Le bilan énergétique est comparé à votre dépense estimée, ou sinon à votre objectif."
+                    : "Le bandeau du journal montre le consommé plutôt que le restant. Masquer les détails n'affiche que le nom des aliments.")
             }
+            .formRow()
         }
-        .font(Theme.body)
-        .foregroundStyle(Theme.textPrimary)
-        .tint(Theme.good)
-        .listSectionSpacing(.compact)
-        .themedBackground()
+        .appForm()
         .navigationTitle(page.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
     }
 }

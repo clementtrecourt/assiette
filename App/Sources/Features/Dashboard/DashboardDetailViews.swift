@@ -26,16 +26,8 @@ private struct DashboardDetailScaffold<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .background(Theme.background.ignoresSafeArea())
-        .toolbarBackground(Theme.raised, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarRole(.editor)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                InsightNavigationTitle(title: title)
-            }
-        }
     }
 }
 
@@ -381,16 +373,8 @@ struct DashboardGoalDetail: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Button {
-                    appState.selectedTab = .program
-                } label: {
-                    Text("Ouvrir le programme")
-                        .font(Theme.headline)
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                Button("Ouvrir le programme") { appState.selectedTab = .program }
+                    .buttonStyle(AppButtonStyle())
             }
         }
     }
@@ -533,9 +517,10 @@ struct DashboardNutrientsView: View {
     let totals: NutrientValues
     let targets: DashboardTargets
     let entryCount: Int
+    var day = Date.now
 
     var body: some View {
-        DashboardDetailScaffold(title: "Nutrition du jour") {
+        DashboardDetailScaffold(title: Calendar.current.isDateInToday(day) ? "Nutrition du jour" : TodayDayFormat.title(for: day)) {
             if entryCount == 0 {
                 ThemedUnavailableView(title: "Aucun aliment",
                                       systemImage: "fork.knife",

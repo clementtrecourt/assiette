@@ -259,7 +259,7 @@ struct BarcodeScanView: View {
                 Label("Saisir le code-barres", systemImage: "keyboard")
                     .padding(.horizontal, 20)
             }
-            .buttonStyle(ScanPrimaryButtonStyle(fillsWidth: false))
+            .buttonStyle(AppButtonStyle(fillsWidth: false))
         }
 
         if cameraState == .denied {
@@ -1049,7 +1049,7 @@ private struct ScanModeSwitch: View {
         .padding(4)
         .frame(height: 49)
         // Near-black track like MF (not the medium grey raised2).
-        .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.black.opacity(0.85), in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Mode de scan")
     }
@@ -1069,7 +1069,7 @@ private struct ScanModeSwitch: View {
                 .frame(maxHeight: .infinity)
                 .background {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent)
+                        Capsule().fill(Theme.accent)
                     }
                 }
                 .contentShape(Rectangle())
@@ -1346,7 +1346,7 @@ private struct ScanFoundCard: View {
                       systemImage: hasNutrition ? "plus" : "square.and.pencil")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
 
             HStack(spacing: 8) {
                 Button(action: onDetail) {
@@ -1358,7 +1358,7 @@ private struct ScanFoundCard: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(ScanSecondaryButtonStyle())
+            .buttonStyle(AppButtonStyle(kind: .secondary))
 
             AttributionFooter(includeOpenFoodFacts: item.source == .openFoodFacts)
         }
@@ -1402,9 +1402,7 @@ private struct ScanNutrientColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(Theme.font(10, .bold, relativeTo: .caption2))
-                .textCase(.uppercase)
-                .tracking(0.5)
+                .font(Theme.caption)
                 .foregroundStyle(Theme.color(for: key))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -1444,45 +1442,6 @@ private struct ScanHairline: View {
     }
 }
 
-/// Primary action: white fill (`Theme.accent`) with near-black content.
-private struct ScanPrimaryButtonStyle: ButtonStyle {
-    var fillsWidth: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    init(fillsWidth: Bool = true) {
-        self.fillsWidth = fillsWidth
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.font(15, .bold, relativeTo: .headline))
-            .foregroundStyle(isEnabled ? Theme.onAccent : Theme.textTertiary)
-            .frame(maxWidth: fillsWidth ? CGFloat.infinity : nil)
-            .frame(minHeight: 48)
-            .background(isEnabled ? Theme.accent : Theme.separatorStrong,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-/// Secondary action: raised2 fill.
-private struct ScanSecondaryButtonStyle: ButtonStyle {
-    var fillsWidth: Bool = true
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.font(14, .medium, relativeTo: .subheadline))
-            .foregroundStyle(Theme.textBody)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: fillsWidth ? CGFloat.infinity : nil)
-            .frame(minHeight: 40)
-            .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
 private struct ScanNotFoundCard: View {
     let code: String
     let onCreate: () -> Void
@@ -1510,13 +1469,13 @@ private struct ScanNotFoundCard: View {
                 Label("Créer cet aliment", systemImage: "plus.square.on.square")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
 
             Button(action: onRescan) {
                 Label("Scanner un autre produit", systemImage: "barcode.viewfinder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanSecondaryButtonStyle())
+            .buttonStyle(AppButtonStyle(kind: .secondary))
         }
     }
 }
@@ -1554,7 +1513,7 @@ private struct ScanFailedCard: View {
                 Label("Réessayer", systemImage: "arrow.clockwise")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
 
             HStack(spacing: 8) {
                 Button(action: onCreate) {
@@ -1566,7 +1525,7 @@ private struct ScanFailedCard: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(ScanSecondaryButtonStyle())
+            .buttonStyle(AppButtonStyle(kind: .secondary))
         }
     }
 }
@@ -1597,7 +1556,7 @@ private struct ScanLabelIdleCard: View {
                 Label("Lire l'étiquette", systemImage: "camera.viewfinder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
         }
     }
 }
@@ -1626,7 +1585,7 @@ private struct ScanLabelResultCard: View {
                 Label("Ajouter au journal", systemImage: "plus")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
 
             HStack(spacing: 8) {
                 Button(action: onCreate) {
@@ -1638,7 +1597,7 @@ private struct ScanLabelResultCard: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(ScanSecondaryButtonStyle())
+            .buttonStyle(AppButtonStyle(kind: .secondary))
         }
     }
 }
@@ -1668,7 +1627,7 @@ private struct ScanLabelFailedCard: View {
                 Label("Réessayer", systemImage: "camera.viewfinder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ScanPrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
         }
     }
 }
@@ -1676,7 +1635,7 @@ private struct ScanLabelFailedCard: View {
 // MARK: - Manual entry
 
 /// Manual barcode entry: the number pad is up as soon as the sheet appears.
-private struct ScanManualEntrySheet: View {
+struct ScanManualEntrySheet: View {
     let onSubmit: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1692,62 +1651,22 @@ private struct ScanManualEntrySheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("CODE-BARRES")
-                    .font(Theme.label)
-                    .tracking(0.6)
-                    .foregroundStyle(Theme.textTertiary)
-                TextField("Ex. 3017620422003", text: $code)
-                    .keyboardType(.numberPad)
-                    .autocorrectionDisabled()
-                    .font(Theme.font(22, .medium, relativeTo: .title3))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
-                    .tint(Theme.textPrimary)
-                    .focused($isFocused)
-                    .submitLabel(.search)
-                    .onSubmit(submit)
-                    .padding(.horizontal, 14)
-                    .frame(height: 52)
-                    .background(Theme.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(isFocused ? Theme.textBody : Theme.separatorStrong, lineWidth: 1.5)
-                    }
-                Text("Saisissez les 8 à 13 chiffres imprimés sous le code-barres.")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textTertiary)
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.raised.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button(action: submit) {
-                    Label("Rechercher", systemImage: "magnifyingglass")
-                        .frame(maxWidth: .infinity)
+            Form {
+                Section {
+                    TextField("Ex. 3017620422003", text: $code)
+                        .keyboardType(.numberPad)
+                        .font(Theme.font(22, .medium, relativeTo: .title3))
+                        .monospacedDigit()
+                        .focused($isFocused)
+                        .onSubmit(submit)
+                } footer: {
+                    FormFooter("Saisissez les 8 à 13 chiffres imprimés sous le code-barres.")
                 }
-                .buttonStyle(ScanPrimaryButtonStyle())
-                .disabled(!isValid)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Theme.raised)
+                .formRow()
             }
+            .appForm()
             .navigationTitle("Saisir un code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.raised, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .tint(Theme.textSecondary)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Rechercher", action: submit)
-                        .font(Theme.font(17, .bold, relativeTo: .body))
-                        .tint(Theme.textPrimary)
-                        .disabled(!isValid)
-                }
-            }
+            .toolbar { EditorToolbar(saveTitle: "Rechercher", canSave: isValid, onCancel: { dismiss() }, onSave: submit) }
             .onAppear { isFocused = true }
             .task {
                 // Sheets can drop the focus requested during the presentation animation.
@@ -1755,8 +1674,7 @@ private struct ScanManualEntrySheet: View {
                 isFocused = true
             }
         }
-        .presentationDetents([.medium])
-        .presentationBackground(Theme.raised)
+        .appSheet([.medium, .large], background: Theme.background)
     }
 
     private func submit() {

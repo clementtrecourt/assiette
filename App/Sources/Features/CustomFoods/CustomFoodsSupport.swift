@@ -44,234 +44,36 @@ enum CustomFoodsText {
     }
 }
 
-/// Four-column Kcal / Prot. / Gluc. / Lip. summary (journal header style): tiny uppercase label in
-/// the macro color, big number, 2 pt bar (share of energy), caption; columns split by hairlines.
+/// "148 kcal · 18 G · 2 P · 7 L" of a form, as four columns: the macros with their share of energy.
 struct CustomFoodsMacroSummary: View {
     let values: NutrientValues
 
     var body: some View {
-        let kcal = values.calories
-        HStack(alignment: .top, spacing: 0) {
-            column("Kcal", Formatters.number(kcal, maxFractionDigits: 0), unit: nil,
-                   color: Theme.calories, share: kcal > 0 ? 1 : 0, caption: "kcal")
-            column("Prot.", grams(values.protein), unit: "g", color: Theme.protein,
-                   share: share(values.protein * 4, of: kcal), caption: percent(values.protein * 4, of: kcal))
-                .overlay(alignment: .leading) { rule }
-            column("Gluc.", grams(values.carbs), unit: "g", color: Theme.carbs,
-                   share: share(values.carbs * 4, of: kcal), caption: percent(values.carbs * 4, of: kcal))
-                .overlay(alignment: .leading) { rule }
-            column("Lip.", grams(values.fat), unit: "g", color: Theme.fat,
-                   share: share(values.fat * 9, of: kcal), caption: percent(values.fat * 9, of: kcal))
-                .overlay(alignment: .leading) { rule }
+        HStack(alignment: .top, spacing: 12) {
+            column("kcal", Formatters.number(values.calories, maxFractionDigits: 0), key: .calories, share: 1)
+            ForEach(Theme.macroOrder, id: \.self) { key in
+                let grams = values.value(key)
+                column(Theme.letter(for: key), "\(Formatters.number(grams, maxFractionDigits: grams < 10 ? 1 : 0)) g", key: key,
+                       share: values.calories > 0 ? min(grams * (key == .totalFat ? 9 : 4) / values.calories, 1) : 0)
+            }
         }
     }
 
-    /// Vertical hairline between columns.
-    private var rule: some View {
-        Rectangle()
-            .fill(Theme.separator)
-            .frame(width: Theme.hairline)
-    }
-
-    private func grams(_ value: Double) -> String {
-        Formatters.number(value, maxFractionDigits: value < 10 ? 1 : 0)
-    }
-
-    private func share(_ macroKcal: Double, of kcal: Double) -> Double {
-        guard kcal > 0 else { return 0 }
-        return min(max(macroKcal / kcal, 0), 1)
-    }
-
-    private func percent(_ macroKcal: Double, of kcal: Double) -> String {
-        guard kcal > 0 else { return "—" }
-        return "\(Formatters.number(macroKcal / kcal * 100, maxFractionDigits: 0)) %"
-    }
-
-    private func column(_ label: String, _ value: String, unit: String?, color: Color,
-                        share: Double, caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label.uppercased())
-                .font(Theme.label)
-                .tracking(0.6)
-                .foregroundStyle(color)
-                .lineLimit(1)
-            valueLine(value, unit: unit)
-                .padding(.top, 5)
-            ProgressBar(value: share, total: 1, color: color, height: 2)
-                .padding(.top, 7)
-                .padding(.bottom, 5)
-            Text(caption)
+    private func column(_ name: String, _ value: String, key: NutrientKey, share: Double) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(value)
+                .font(Theme.font(17, .bold, relativeTo: .headline))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textPrimary)
+            ProgressBar(value: share, total: 1, color: Theme.color(for: key), height: 4)
+            Text(key == .calories ? name : "\(name) · \(Formatters.percent(share))")
                 .font(Theme.caption)
                 .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func valueLine(_ value: String, unit: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 1) {
-            Text(value)
-                .font(Theme.numberLarge)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textPrimary)
-            if let unit {
-                Text(unit)
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+                .foregroundStyle(Theme.textSecondary)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
-    }
-}
-
-/// Full-width primary button: white fill (`Theme.accent`), near-black label, radius 8.
-struct CustomFoodsPrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.headline)
-            .foregroundStyle(isEnabled ? Theme.onAccent : Theme.textTertiary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                    .fill(isEnabled ? Theme.accent.opacity(configuration.isPressed ? 0.75 : 1) : Theme.separatorStrong)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius))
-    }
-}
-
-/// Compact (content-sized) primary button, used in empty states.
-struct CustomFoodsCompactButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.headline)
-            .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                    .fill(Theme.accent.opacity(configuration.isPressed ? 0.75 : 1))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius))
-    }
-}
-
-/// Selectable chip: selected = white fill + near-black text; unselected = 1 px outline + secondary text.
-struct CustomFoodsChip: View {
-    let title: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.font(13, isSelected ? .bold : .medium, relativeTo: .subheadline))
-                .foregroundStyle(isSelected ? Theme.onAccent : Theme.textSecondary)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 30)
-                .background(Capsule().fill(isSelected ? Theme.accent : Color.clear))
-                .overlay(Capsule().strokeBorder(isSelected ? Theme.accent : Theme.separatorStrong, lineWidth: Theme.hairline))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.borderless)
-        .accessibilityAddTraits(isSelected ? AccessibilityTraits.isSelected : AccessibilityTraits())
-    }
-}
-
-/// Section header: tiny uppercase label in `textTertiary`, optional trailing value.
-struct CustomFoodsSectionHeader: View {
-    let title: String
-    let trailing: String?
-
-    init(_ title: String, trailing: String? = nil) {
-        self.title = title
-        self.trailing = trailing
-    }
-
-    var body: some View {
-        HStack {
-            Text(title.uppercased())
-            Spacer(minLength: 8)
-            if let trailing {
-                Text(trailing)
-                    .monospacedDigit()
-            }
-        }
-        .font(Theme.label)
-        .tracking(0.7)
-        .foregroundStyle(Theme.textTertiary)
-        .textCase(nil)
-    }
-}
-
-/// Section footer text (caption, `textTertiary` unless a color is given).
-struct CustomFoodsFooterText: View {
-    let text: String
-    let color: Color
-
-    init(_ text: String, color: Color = Theme.textTertiary) {
-        self.text = text
-        self.color = color
-    }
-
-    var body: some View {
-        Text(text)
-            .font(Theme.caption)
-            .foregroundStyle(color)
-    }
-}
-
-/// "+" in a small dashed square + label, like the journal "Ajouter" row.
-struct CustomFoodsAddLabel: View {
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 22, height: 22)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Theme.separatorStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                )
-            Text(title)
-                .font(Theme.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-extension View {
-    /// Hairline list rows on the app background.
-    func customFoodsRow() -> some View {
-        listRowBackground(Theme.background)
-            .listRowSeparatorTint(Theme.separator)
-            .listSectionSeparatorTint(Theme.separator)
-    }
-
-    /// Raised input: `Theme.raised` fill, 1 px `separatorStrong` border, radius 8.
-    func customFoodsInputField(minHeight: CGFloat = 38) -> some View {
-        font(Theme.body)
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 10)
-            .frame(minHeight: minHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                    .fill(Theme.raised)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                    .strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-            )
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

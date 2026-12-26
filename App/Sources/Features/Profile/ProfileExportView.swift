@@ -17,64 +17,48 @@ struct ProfileExportView: View {
 
     var body: some View {
         Form {
-            if let files {
-                Section {
-                    ShareLink(item: files.csv) {
-                        exportRow(title: "Journal (CSV)", detail: files.csv.lastPathComponent,
-                                  systemImage: "tablecells")
-                    }
-                    .disabled(files.entryCount == 0)
-                } header: {
-                    ProfileSectionHeader("Tableur")
-                } footer: {
-                    ProfileSectionFooter(files.entryCount == 0
-                         ? "Votre journal est vide."
-                         : "\(ProfileBackup.plural(files.entryCount, "entrée", "entrées")), séparateur point-virgule, compatible Excel et Numbers. Colonnes : date, repas, aliment, marque, quantité, kcal, protéines, glucides, lipides, fibres.")
-                }
-                .profileListRow()
-
-                Section {
-                    ShareLink(item: files.json) {
-                        exportRow(title: "Sauvegarde complète (JSON)", detail: files.json.lastPathComponent,
-                                  systemImage: "externaldrive")
-                    }
-                } header: {
-                    ProfileSectionHeader("Sauvegarde")
-                } footer: {
-                    ProfileSectionFooter("Contenu : \(files.summary). Restaurez-la depuis Profil › Importer une sauvegarde, ou lors de la configuration initiale.")
-                }
-                .profileListRow()
-            } else if let errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.overTarget)
-                    Button("Réessayer") { generate() }
-                        .font(Theme.font(15, .medium, relativeTo: .body))
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                .profileListRow()
-            } else {
-                Section {
-                    HStack {
-                        Spacer()
-                        ProgressView {
-                            Text("Préparation des fichiers…")
-                                .font(Theme.callout)
-                                .foregroundStyle(Theme.textSecondary)
+            Group {
+                if let files {
+                    Section {
+                        ShareLink(item: files.csv) {
+                            exportRow(title: "Journal (CSV)", detail: files.csv.lastPathComponent, systemImage: "tablecells")
                         }
-                        .tint(Theme.textTertiary)
-                        Spacer()
+                        .disabled(files.entryCount == 0)
+                    } header: {
+                        FormHeader("Tableur")
+                    } footer: {
+                        FormFooter(files.entryCount == 0
+                             ? "Votre journal est vide."
+                             : "\(ProfileBackup.plural(files.entryCount, "entrée", "entrées")), séparateur point-virgule, compatible Excel et Numbers. Colonnes : date, repas, aliment, marque, quantité, kcal, protéines, glucides, lipides, fibres.")
                     }
-                    .padding(.vertical)
+                    Section {
+                        ShareLink(item: files.json) {
+                            exportRow(title: "Sauvegarde complète (JSON)", detail: files.json.lastPathComponent, systemImage: "externaldrive.fill")
+                        }
+                    } header: {
+                        FormHeader("Sauvegarde")
+                    } footer: {
+                        FormFooter("Contenu : \(files.summary). Restaurez-la depuis Profil › Données › Importer une sauvegarde, ou lors de la configuration initiale.")
+                    }
+                } else if let errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Theme.overTarget)
+                        Button("Réessayer") { generate() }
+                    }
+                } else {
+                    Section {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(Theme.textTertiary)
+                            Text("Préparation des fichiers…").foregroundStyle(Theme.textSecondary)
+                        }
+                    }
                 }
-                .profileListRow()
             }
+            .formRow()
         }
-        .listSectionSpacing(.compact)
-        .themedBackground()
+        .appForm()
         .navigationTitle("Exporter")
-        .navigationBarTitleDisplayMode(.inline)
         .task { generate() }
         .refreshable { generate() }
     }
@@ -82,26 +66,20 @@ struct ProfileExportView: View {
     private func exportRow(title: String, detail: String, systemImage: String) -> some View {
         HStack(spacing: 14) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 32, height: 32)
-                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Theme.separator, lineWidth: Theme.hairline))
+                .font(.system(size: 18, weight: .medium))
+                .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(Theme.headline)
-                    .foregroundStyle(Theme.textPrimary)
                 Text(detail)
                     .font(Theme.caption)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 8)
             Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Theme.textPrimary)
+                .font(.system(size: 16, weight: .medium))
         }
+        .foregroundStyle(Theme.textPrimary)
         .padding(.vertical, 4)
     }
 
@@ -132,99 +110,54 @@ struct ProfileAboutView: View {
     @State private var showsFluentLicense = false
 
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 8) {
-                    Image(systemName: "fork.knife")
-                        .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(width: 60, height: 60)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    Text("Assiette")
-                        .font(Theme.title)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Version \(Self.appVersion)")
-                        .font(Theme.callout)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("Suivi nutritionnel personnel, hors ligne et sans compte.")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.center)
+        Form {
+            Group {
+                Section {
+                    VStack(spacing: 8) {
+                        Image(systemName: "fork.knife")
+                            .font(.system(size: 26, weight: .medium))
+                            .foregroundStyle(Theme.onAccent)
+                            .frame(width: 60, height: 60)
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Text("Assiette").font(Theme.title)
+                        Text("Version \(Self.appVersion)")
+                            .font(Theme.callout)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            }
-            .profileListRow()
 
-            Section {
-                if database.isAvailable {
-                    aboutValueRow("Widget", WidgetStatus.text)
-                    aboutValueRow("Jeu de données", database.datasetVersion)
-                    aboutValueRow("Aliments", Formatters.number(Double(database.count), maxFractionDigits: 0))
-                } else {
-                    Label(database.openError ?? "Base d'aliments indisponible.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.overTarget)
+                Section {
+                    if database.isAvailable {
+                        InfoRow(label: "Aliments", value: Formatters.number(Double(database.count), maxFractionDigits: 0))
+                        InfoRow(label: "Jeu de données", value: database.datasetVersion)
+                    } else {
+                        Label(database.openError ?? "Base d'aliments indisponible.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Theme.overTarget)
+                    }
+                    InfoRow(label: "Widget", value: WidgetStatus.text)
+                } header: {
+                    FormHeader("Application")
                 }
-            } header: {
-                ProfileSectionHeader("Base de données")
-            }
-            .profileListRow()
 
-            Section {
-                Text("Les données nutritionnelles proviennent d'OpenNutrition, mises à disposition sous la licence Open Database License (ODbL) v1.0. Vous êtes libre de partager, modifier et utiliser cette base, à condition de citer la source, de partager à l'identique les bases dérivées et de les garder ouvertes.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textBody)
-                Text("Les produits récupérés en ligne par code-barres proviennent d'Open Food Facts (© contributeurs Open Food Facts), également sous licence ODbL ; les images et contenus éventuels sont sous licence CC BY-SA.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textBody)
-                Text("Les illustrations des aliments proviennent d'OpenNutrition et de Fluent Emoji (© Microsoft Corporation), sous licence MIT.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textBody)
-                Text("Polices DM Sans, Unbounded et Archivo, sous licence SIL Open Font License 1.1.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textBody)
-                Link(destination: URL(string: "https://www.opennutrition.app")!) {
-                    Label("opennutrition.app", systemImage: "safari")
+                Section {
+                    link("opennutrition.app", "https://www.opennutrition.app")
+                    link("openfoodfacts.org", "https://world.openfoodfacts.org")
+                    link("Licence ODbL", "https://opendatacommons.org/licenses/odbl/1-0/")
+                    Button { showsFluentLicense = true } label: { linkLabel("Licence Fluent Emoji (MIT)", "chevron.right") }
+                        .buttonStyle(.plain)
+                } header: {
+                    FormHeader("Sources et licences")
+                } footer: {
+                    FormFooter("Les données nutritionnelles proviennent d'OpenNutrition, mises à disposition sous la licence Open Database License (ODbL) v1.0. Vous êtes libre de partager, modifier et utiliser cette base, à condition de citer la source, de partager à l'identique les bases dérivées et de les garder ouvertes.\n\nLes produits récupérés en ligne par code-barres proviennent d'Open Food Facts (© contributeurs Open Food Facts), également sous licence ODbL ; les images et contenus éventuels sont sous licence CC BY-SA.\n\nLes illustrations des aliments proviennent d'OpenNutrition et de Fluent Emoji (© Microsoft Corporation), sous licence MIT. Polices DM Sans, Unbounded et Archivo, sous licence SIL Open Font License 1.1.\n\nLes objectifs sont des estimations (formule de Mifflin-St Jeor) et ne remplacent pas l'avis d'un professionnel de santé.")
                 }
-                Link(destination: URL(string: "https://world.openfoodfacts.org")!) {
-                    Label("openfoodfacts.org", systemImage: "safari")
-                }
-                Link(destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!) {
-                    Label("Texte de la licence ODbL", systemImage: "doc.text")
-                }
-                Button {
-                    showsFluentLicense = true
-                } label: {
-                    Label("Licence Fluent Emoji (MIT)", systemImage: "doc.text")
-                }
-            } header: {
-                ProfileSectionHeader("Sources & licences")
             }
-            .profileListRow()
-            .font(Theme.body)
-            .tint(Theme.textPrimary)
-
-            Section {
-                Text("Les objectifs sont des estimations (formule de Mifflin-St Jeor) et ne remplacent pas l'avis d'un professionnel de santé.")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textSecondary)
-            } header: {
-                ProfileSectionHeader("Avertissement")
-            }
-            .profileListRow()
-
-            Section {
-                AttributionFooter(includeOpenFoodFacts: true)
-                    .listRowBackground(Color.clear)
-            }
+            .formRow()
         }
-        .listSectionSpacing(.compact)
-        .themedBackground()
+        .appForm()
         .navigationTitle("À propos")
-        .navigationBarTitleDisplayMode(.inline)
         .slideCover(isPresented: $showsFluentLicense) {
             ProfileAboutLicenseSheet(title: "Fluent Emoji",
                                      resource: "FluentEmoji-LICENSE",
@@ -232,17 +165,19 @@ struct ProfileAboutView: View {
         }
     }
 
-    private func aboutValueRow(_ title: String, _ value: String) -> some View {
-        LabeledContent {
-            Text(value)
-                .font(Theme.callout)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textSecondary)
-        } label: {
-            Text(title)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textBody)
+    private func link(_ title: String, _ address: String) -> some View {
+        Link(destination: URL(string: address)!) { linkLabel(title, "arrow.up.right.square") }
+    }
+
+    private func linkLabel(_ title: String, _ accessory: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Theme.textPrimary)
+            Spacer(minLength: 8)
+            Image(systemName: accessory)
+                .font(.system(size: accessory == "chevron.right" ? 13 : 16, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.2))
         }
+        .contentShape(Rectangle())
     }
 }
 
@@ -284,11 +219,7 @@ private struct ProfileAboutLicenseSheet: View {
             .themedBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK") { dismiss() }
-                }
-            }
+            .toolbar { EditorToolbar(cancelTitle: "Fermer", onCancel: { dismiss() }) }
         }
     }
 }

@@ -67,7 +67,7 @@ struct BreakfastView: View {
                 ToolNote("Aliments pris au moins 2 matins sur 10, avec la dernière quantité. Ceux pris 4 matins sur 10 sont déjà cochés.")
             }
         } footer: {
-            ToolButton(title: selected.isEmpty ? "Choisissez un aliment"
+            PinnedButton(title: selected.isEmpty ? "Choisissez un aliment"
                        : "Noter \(ProfileBackup.plural(selected.count, "aliment", "aliments")) · \(Formatters.kcal(selected.reduce(0) { $0 + $1.kcal }))",
                        isEnabled: !selected.isEmpty) {
                 UsualBreakfast.log(selected, in: modelContext)

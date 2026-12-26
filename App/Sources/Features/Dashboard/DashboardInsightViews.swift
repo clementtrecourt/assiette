@@ -167,10 +167,7 @@ private struct InsightExplanationSheet: View {
                 .padding(16)
             Spacer(minLength: 0)
         }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
+        .appSheet([.medium])
     }
 }
 
@@ -454,10 +451,7 @@ private struct InsightAveragingSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .presentationDetents([.height(270)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
+        .appSheet([.height(270)])
     }
 }
 
@@ -579,13 +573,9 @@ struct InsightSectionTitle: View {
     let title: String
 
     var body: some View {
-        Text(title)
-            .font(Theme.font(20, .semibold, relativeTo: .title3))
-            .tracking(-0.3)
-            .foregroundStyle(Theme.textPrimary)
+        SectionTitle(title)
             .padding(.top, 28)
             .padding(.bottom, 12)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

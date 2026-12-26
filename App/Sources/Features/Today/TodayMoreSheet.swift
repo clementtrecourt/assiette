@@ -32,18 +32,18 @@ struct TodayMoreSheet: View {
             InsightSheetHeader(title: "Plus") { dismiss() }
             row(isSpecial ? "Compter à nouveau ce jour" : "Journée spéciale, je ne compte pas",
                 icon: isSpecial ? "arrow.uturn.backward" : "party.popper.fill") { onAction(.special) }
-            separator
+            PanelDivider()
             row("Nutriments du jour", icon: "doc.text.fill") { onAction(.nutrients) }
-            separator
+            PanelDivider()
             Menu {
                 Button("Toute la journée") { onAction(.copy(nil)) }
                 ForEach(Meal.allCases) { meal in
                     Button(meal.label) { onAction(.copy(meal)) }
                 }
             } label: {
-                rowLabel(isToday ? "Copier depuis hier" : "Copier depuis la veille", icon: "doc.on.doc.fill")
+                PanelRow(title: isToday ? "Copier depuis hier" : "Copier depuis la veille", systemImage: "doc.on.doc.fill")
             }
-            separator
+            PanelDivider()
             Menu {
                 if meals.count > 1 {
                     Button("Toute la journée") { onAction(.recipe(nil)) }
@@ -52,55 +52,30 @@ struct TodayMoreSheet: View {
                     Button(meal.label) { onAction(.recipe(meal)) }
                 }
             } label: {
-                rowLabel("Enregistrer comme recette", icon: "book.fill")
+                PanelRow(title: "Enregistrer comme recette", systemImage: "book.fill")
             }
             .disabled(!hasEntries)
             .opacity(hasEntries ? 1 : 0.4)
-            separator
+            PanelDivider()
             row("Vider la journée", icon: "trash.fill") { onAction(.clear) }
                 .disabled(!hasEntries)
                 .opacity(hasEntries ? 1 : 0.4)
-            separator
+            PanelDivider()
             toggleRow("Masquer les détails", icon: "chevron.up.circle.fill", isOn: $hideFoodDetails)
-            separator
+            PanelDivider()
             toggleRow("Masquer les heures vides", icon: "hourglass", isOn: $hideEmptyHours)
-            separator
+            PanelDivider()
             toggleRow("Masquer les suggestions", icon: "wand.and.stars", isOn: $hideSuggestions)
             Spacer(minLength: 0)
         }
         .tint(Theme.textPrimary)
-        .presentationDetents([.height(533)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
-    }
-
-    private var separator: some View {
-        Rectangle()
-            .fill(Theme.separatorStrong)
-            .frame(height: Theme.hairline)
-            .padding(.leading, 64)
-    }
-
-    private func rowLabel(_ title: String, icon: String) -> some View {
-        HStack(spacing: 18) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 30)
-            Text(title)
-                .font(Theme.font(16, .regular, relativeTo: .body))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
-        .contentShape(Rectangle())
+        .toggleStyle(AppToggleStyle())
+        .appSheet([.height(533)])
     }
 
     private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            rowLabel(title, icon: icon)
+            PanelRow(title: title, systemImage: icon)
         }
         .buttonStyle(.plain)
     }
@@ -112,12 +87,10 @@ struct TodayMoreSheet: View {
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 30)
             Toggle(title, isOn: isOn.animation(.quick))
-                .font(Theme.font(16, .regular, relativeTo: .body))
+                .font(Theme.row)
                 .foregroundStyle(Theme.textPrimary)
-                .tint(Theme.good)
         }
         .padding(.horizontal, 16)
         .frame(height: 56)
-        .sensoryFeedback(.selection, trigger: isOn.wrappedValue)
     }
 }

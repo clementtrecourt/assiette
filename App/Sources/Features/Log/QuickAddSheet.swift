@@ -149,12 +149,7 @@ struct QuickAddSheet: View {
                 form
                     .navigationTitle("Ajout rapide")
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Annuler") { dismiss() }
-                                .tint(Theme.textSecondary)
-                        }
-                    }
+                    .toolbar { EditorToolbar(onCancel: { dismiss() }) }
             }
             .presentationBackground(Theme.background)
         }

@@ -85,7 +85,7 @@ struct FoodIconPickerSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             InsightSheetHeader(title: "Icône") { dismiss() }
-            searchField
+            SearchField(prompt: "Rechercher (pomme, riz, café…)", text: $query)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
             ScrollView {
@@ -124,10 +124,7 @@ struct FoodIconPickerSheet: View {
             await loadIllustrations(for: query)
         }
         .sensoryFeedback(.selection, trigger: picks)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
+        .appSheet([.medium, .large])
     }
 
     private var iconTiles: some View {
@@ -199,32 +196,6 @@ struct FoodIconPickerSheet: View {
         }
         illustrations = names
         illustrationsQuery = text
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.textSecondary)
-            TextField("Rechercher (pomme, riz, café…)", text: $query)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textPrimary)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Effacer")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 40)
-        .background(Theme.searchField, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var automaticTile: some View {

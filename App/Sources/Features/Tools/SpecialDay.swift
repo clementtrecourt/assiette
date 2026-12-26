@@ -93,7 +93,7 @@ struct SpecialDayBanner: View {
     }
 
     private func stepButton(_ icon: String, label: String, to value: Int) -> some View {
-        Button { withAnimation(.quick) { onChange(value) } } label: { TodayRoundIcon(systemName: icon) }
+        Button { withAnimation(.quick) { onChange(value) } } label: { RoundIcon(systemName: icon) }
             .buttonStyle(.plain)
             .disabled(!EngineSpecialDay.allowedKcal.contains(value))
             .accessibilityLabel("\(label) de calories estimées")

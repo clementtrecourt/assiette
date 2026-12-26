@@ -163,16 +163,7 @@ private struct AddFlowHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 48, height: 48)
-                    .background(Theme.raised2, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Fermer")
+            CloseButton(size: 48, action: onClose)
 
             Button {
                 showingTime = true
@@ -370,19 +361,13 @@ struct AddShortcutsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            InsightSheetHeader(title: "Raccourcis") { appState.showingShortcuts = false }
             actions
-            row(title: AppTool.solver.title, subtitle: "dîner au gramme", systemImage: AppTool.solver.symbol, color: AppTool.solver.color) {
-                open(.solver)
-            }
-            row(title: AppTool.pots.title, subtitle: "cuit d'avance", systemImage: AppTool.pots.symbol, color: AppTool.pots.color) {
-                open(.pots)
-            }
-            row(title: "Pesée", subtitle: weightSubtitle, systemImage: "scalemass.fill", color: Theme.weight) {
-                nested = .weight
-            }
-            row(title: "Eau", subtitle: waterSubtitle, systemImage: "drop.fill", color: Theme.water) {
-                nested = .water
+            Group {
+                row(AppTool.solver.title, AppTool.solver.symbol, AppTool.solver.color, detail: "dîner au gramme") { open(.solver) }
+                row(AppTool.pots.title, AppTool.pots.symbol, AppTool.pots.color, detail: "cuit d'avance") { open(.pots) }
+                row("Pesée", "scalemass.fill", Theme.weight, detail: weightSubtitle) { nested = .weight }
+                row("Eau", "drop.fill", Theme.water, detail: waterSubtitle) { nested = .water }
             }
         }
         .padding(.bottom, 6)
@@ -395,10 +380,7 @@ struct AddShortcutsSheet: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(contentHeight + 24)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.raised)
-        .presentationCornerRadius(22)
+        .appSheet([.height(contentHeight + 24)])
         .sheet(item: $nested, onDismiss: {
             // The shortcut did its job: close the launcher too.
             appState.showingShortcuts = false
@@ -418,35 +400,6 @@ struct AddShortcutsSheet: View {
                 pendingTool = nil
                 appState.tool = tool
             }
-        }
-    }
-
-    private var header: some View {
-        ZStack {
-            Text("Raccourcis")
-                .font(Theme.font(16, .bold, relativeTo: .headline))
-                .foregroundStyle(Theme.textPrimary)
-            HStack {
-                Button {
-                    appState.showingShortcuts = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.raised2, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Fermer")
-                Spacer()
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.separator).frame(height: Theme.hairline)
         }
     }
 
@@ -477,35 +430,12 @@ struct AddShortcutsSheet: View {
         .padding(.bottom, 14)
     }
 
-    private func row(title: String, subtitle: String, systemImage: String, color: Color,
+    private func row(_ title: String, _ systemImage: String, _ color: Color, detail: String,
                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(color)
-                    .frame(width: 32, height: 32)
-                    .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(title)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
-                Text(subtitle)
-                    .font(Theme.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textQuaternary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.separator).frame(height: Theme.hairline)
+        VStack(spacing: 0) {
+            PanelDivider()
+            Button(action: action) { PanelRow(title: title, systemImage: systemImage, color: color, detail: detail) }
+                .buttonStyle(.plain)
         }
     }
 
@@ -570,38 +500,41 @@ struct AddWaterSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
                 summary
+                ToolCard {
+                    FieldRow("Autre quantité", unit: "ml") {
+                        TextField("0", text: $amountText)
+                            .keyboardType(.decimalPad)
+                            .focused($amountFocused)
+                    }
+                }
                 HStack(spacing: 10) {
                     quickButton(250)
                     quickButton(500)
                 }
-                customRow
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Eau")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .tint(Theme.textSecondary)
-                }
+                EditorToolbar(saveTitle: "Ajouter", canSave: amount != nil, onCancel: { dismiss() },
+                              onSave: { if let amount { addWater(amount) } })
             }
             .task {
                 try? await Task.sleep(for: .milliseconds(50))
                 amountFocused = true
             }
         }
-        .presentationDetents([.medium])
-        .presentationBackground(Theme.background)
+        .appSheet([.medium, .large], background: Theme.background)
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ToolCard {
+          VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(Formatters.number(total / 1000, maxFractionDigits: 2)) L")
                     .font(Theme.font(28, .bold, relativeTo: .title))
@@ -612,69 +545,19 @@ struct AddWaterSheet: View {
                     .foregroundStyle(Theme.textTertiary)
             }
             ProgressBar(value: total, total: target, color: Theme.water, height: 4)
+          }
         }
     }
 
     private func quickButton(_ ml: Double) -> some View {
-        Button {
-            addWater(ml)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "drop.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.water)
-                Text("+\(Formatters.number(ml, maxFractionDigits: 0)) ml")
-                    .font(Theme.font(15, .bold, relativeTo: .body))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
+        Button { addWater(ml) } label: {
+            Label {
+                Text("+\(Formatters.number(ml, maxFractionDigits: 0)) ml").monospacedDigit()
+            } icon: {
+                Image(systemName: "drop.fill").foregroundStyle(Theme.water)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
-    }
-
-    private var customRow: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                TextField("Autre quantité", text: $amountText,
-                          prompt: Text("Autre quantité").foregroundColor(Theme.textTertiary))
-                    .keyboardType(.decimalPad)
-                    .focused($amountFocused)
-                    .font(Theme.font(17, .bold, relativeTo: .body))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
-                    .tint(Theme.textPrimary)
-                Text("ml")
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 46)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(amountFocused ? Theme.textTertiary : Theme.separatorStrong, lineWidth: Theme.hairline)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { amountFocused = true }
-
-            Button {
-                if let amount { addWater(amount) }
-            } label: {
-                Text("Ajouter")
-                    .font(Theme.font(15, .bold, relativeTo: .body))
-                    .foregroundStyle(amount != nil ? Theme.onAccent : Theme.textTertiary)
-                    .padding(.horizontal, 16)
-                    .frame(height: 46)
-                    .background(amount != nil ? Theme.accent : Theme.raised2,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(amount == nil)
-        }
+        .buttonStyle(AppButtonStyle(kind: .secondary))
     }
 
     private func addWater(_ ml: Double) {

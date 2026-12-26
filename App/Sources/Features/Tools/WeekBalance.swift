@@ -150,7 +150,6 @@ struct WeekBalanceView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .tint(Theme.good)
             }
             ToolNote("Un jour sans repas noté ne change rien. Un jour noté à moins de 40 % de son objectif est considéré comme inachevé et ne compte pas non plus.")
         }

@@ -8,22 +8,24 @@ struct ProfileNumberField: View {
     private let unit: String
     private let maxFractionDigits: Int
     private let placeholder: String
+    private let dot: Color?
 
     @State private var text = ""
     @FocusState private var focused: Bool
 
     init(_ title: String, value: Binding<Double?>, unit: String, maxFractionDigits: Int = 1,
-         placeholder: String = "")
+         placeholder: String = "", dot: Color? = nil)
     {
         self.title = title
         self._value = value
         self.unit = unit
         self.maxFractionDigits = maxFractionDigits
         self.placeholder = placeholder
+        self.dot = dot
     }
 
     init(_ title: String, value: Binding<Double>, unit: String, maxFractionDigits: Int = 1,
-         placeholder: String = "")
+         placeholder: String = "", dot: Color? = nil)
     {
         let optional = Binding<Double?>(
             get: { value.wrappedValue },
@@ -32,28 +34,14 @@ struct ProfileNumberField: View {
             }
         )
         self.init(title, value: optional, unit: unit, maxFractionDigits: maxFractionDigits,
-                  placeholder: placeholder)
+                  placeholder: placeholder, dot: dot)
     }
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 4) {
-                TextField(placeholder, text: $text)
-                    .keyboardType(maxFractionDigits > 0 ? .decimalPad : .numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focused)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(minWidth: 60, maxWidth: 120)
-                Text(unit)
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        } label: {
-            Text(title)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textBody)
+        FieldRow(title, unit: unit, dot: dot) {
+            TextField(placeholder, text: $text)
+                .keyboardType(maxFractionDigits > 0 ? .decimalPad : .numberPad)
+                .focused($focused)
         }
         .onAppear { text = Self.format(value, digits: maxFractionDigits) }
         .onChange(of: text) {
@@ -141,87 +129,6 @@ struct ProfileMacroSplitView: View {
 
     private func fraction(_ kcal: Double) -> Double {
         totalKcal > 0 ? kcal / totalKcal : 0
-    }
-}
-
-/// Full-width primary button: white fill (`Theme.accent`), near-black label (`Theme.onAccent`), radius 8.
-struct ProfilePrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.font(16, .bold, relativeTo: .headline))
-            .foregroundStyle(isEnabled ? Theme.onAccent : Theme.textTertiary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                    .fill(isEnabled ? Theme.accent.opacity(configuration.isPressed ? 0.75 : 1) : Theme.separatorStrong)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius))
-    }
-}
-
-/// "● Protéines ....... 120 g" target row with the nutrient color dot.
-struct ProfileTargetRow: View {
-    let title: String
-    let value: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(title)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textBody)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(Theme.font(15, .medium, relativeTo: .body))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textPrimary)
-        }
-    }
-}
-
-/// Section header for Profile lists: tiny uppercase label in `textTertiary` (DESIGN.md).
-struct ProfileSectionHeader: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(Theme.label)
-            .tracking(0.6)
-            .textCase(.uppercase)
-            .foregroundStyle(Theme.textTertiary)
-    }
-}
-
-/// Section footer text for Profile lists.
-struct ProfileSectionFooter: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(Theme.caption)
-            .foregroundStyle(Theme.textTertiary)
-    }
-}
-
-extension View {
-    /// Hairline list row: page background + `Theme.separator` separators.
-    func profileListRow() -> some View {
-        listRowBackground(Theme.background)
-            .listRowSeparatorTint(Theme.separator)
     }
 }
 

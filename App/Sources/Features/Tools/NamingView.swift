@@ -76,9 +76,9 @@ struct NamingView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(EngineHabits.names(carbs: v.carbs, protein: v.protein, fat: v.fat), id: \.self) { name in
-                            CustomFoodsChip(title: name, isSelected: false) { rename(group, to: name) }
+                            Chip(title: name, isSelected: false) { rename(group, to: name) }
                         }
-                        CustomFoodsChip(title: "Autre…", isSelected: false) {
+                        Chip(title: "Autre…", isSelected: false) {
                             typedName = ""
                             typing = group
                         }

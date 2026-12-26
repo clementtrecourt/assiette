@@ -312,7 +312,7 @@ struct FoodSearchView: View {
                     activeSheet = .quickAdd
                 }
             } label: {
-                SearchOutlineButtonLabel(title: "Ajout rapide", systemImage: "bolt")
+                CoachingChipLabel(title: "Ajout rapide", systemImage: "bolt")
             }
             .buttonStyle(.plain)
         }
@@ -410,12 +410,7 @@ struct FoodSearchView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(SearchKindFilter.allCases) { option in
-                    Button {
-                        filter = option
-                    } label: {
-                        SearchFilterPill(option: option, isSelected: filter == option)
-                    }
-                    .buttonStyle(.plain)
+                    Chip(title: option.label, systemImage: option.systemImage, isSelected: filter == option) { filter = option }
                 }
             }
             .padding(.horizontal, 16)
@@ -614,27 +609,20 @@ struct FoodSearchView: View {
         }
     }
 
-    /// "OPENNUTRITION · 60 RÉSULTATS" line above the database results.
+    /// "Résultats" line above the database results, with their count.
     private var resultsHeaderRow: some View {
         HStack(spacing: 6) {
-            Text(resultsCountText)
-                .font(Theme.label)
-                .tracking(0.6)
-                .foregroundStyle(Theme.textTertiary)
+            SearchSectionHeader(title: "Résultats")
             if isSearching {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(Theme.textTertiary)
+                ProgressView().controlSize(.mini).tint(Theme.textTertiary)
+            } else if !results.isEmpty {
+                Text("\(results.count)")
+                    .font(Theme.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
             }
-            Spacer(minLength: 0)
         }
         .modifier(SearchHeaderRowStyle())
-    }
-
-    private var resultsCountText: String {
-        guard !isSearching, !results.isEmpty else { return "OPENNUTRITION" }
-        let count = results.count
-        return "OPENNUTRITION · \(count) RÉSULTAT\(count > 1 ? "S" : "")"
     }
 
     private func sectionHeaderRow(_ title: String, bottom: CGFloat = 0) -> some View {
@@ -901,32 +889,6 @@ private struct SearchFavoriteTile: View {
     }
 }
 
-/// Filter chip: white fill + near-black text when selected, 1 pt outline otherwise.
-private struct SearchFilterPill: View {
-    let option: SearchKindFilter
-    let isSelected: Bool
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: option.systemImage)
-                .font(.system(size: 11, weight: .medium))
-            Text(option.label)
-                .font(Theme.font(13, isSelected ? .bold : .medium, relativeTo: .subheadline))
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-        .foregroundStyle(isSelected ? Theme.onAccent : Theme.textSecondary)
-        .background {
-            if isSelected {
-                Capsule().fill(Theme.accent)
-            } else {
-                Capsule().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-            }
-        }
-        .contentShape(Capsule())
-    }
-}
-
 /// Trailing round "+" of a row; white with a check when the row is selected.
 private struct SearchCheckCircle: View {
     let isOn: Bool
@@ -942,23 +904,5 @@ private struct SearchCheckCircle: View {
             .frame(width: 36, height: 44)
             .contentShape(Rectangle())
             .animation(.snappy(duration: 0.18), value: isOn)
-    }
-}
-
-/// Secondary button look: outlined capsule, textPrimary.
-private struct SearchOutlineButtonLabel: View {
-    let title: String
-    let systemImage: String
-
-    var body: some View {
-        Label(title, systemImage: systemImage)
-            .font(Theme.font(14, .medium, relativeTo: .subheadline))
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 16)
-            .frame(height: 36)
-            .overlay {
-                Capsule().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
-            }
-            .contentShape(Capsule())
     }
 }

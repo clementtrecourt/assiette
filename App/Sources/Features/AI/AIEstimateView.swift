@@ -182,23 +182,13 @@ struct AIEstimateView: View {
                     HStack(spacing: 12) {
                         Button { noteFocused = false; showingCapturePage = true } label: {
                             Label("Prendre", systemImage: "camera.fill")
-                                .font(Theme.font(20, .regular, relativeTo: .title3))
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 66)
-                                .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        .buttonStyle(.plain)
                         Button { noteFocused = false; showingLibrary = true } label: {
-                            Image(systemName: "icloud.and.arrow.up.fill")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(width: 66, height: 66)
-                                .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Label("Importer", systemImage: "photo.on.rectangle")
                         }
-                        .buttonStyle(.plain)
                         .accessibilityLabel("Importer des photos")
                     }
+                    .buttonStyle(AppButtonStyle(kind: .secondary))
                     .disabled(photos.count >= Self.maxPhotos || isWorking)
                     .opacity(photos.count >= Self.maxPhotos ? 0.4 : 1)
 
@@ -261,15 +251,9 @@ struct AIEstimateView: View {
             HStack(spacing: 10) {
                 if isWorking { ProgressView().tint(Theme.onAccent) }
                 Text(isWorking ? "Analyse en cours…" : "Analyser")
-                    .font(Theme.font(20, .medium, relativeTo: .title3))
             }
-            .foregroundStyle(canAnalyze || isWorking ? Theme.onAccent : Theme.textTertiary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 66)
-            .background(canAnalyze || isWorking ? Theme.accent : Theme.raised2,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppButtonStyle(size: .large))
         .disabled(!canAnalyze)
     }
 
@@ -300,17 +284,7 @@ struct AIEstimateView: View {
     }
 
     private func sectionHeader(_ title: String, count: String) -> some View {
-        HStack {
-            Text(title)
-                .font(Theme.font(20, .medium, relativeTo: .title3))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
-            Text(count)
-                .font(Theme.font(20, .regular, relativeTo: .title3))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .padding(.bottom, 12)
+        SectionTitle(title, trailing: count).padding(.bottom, 12)
     }
 
     // MARK: - Shared pieces
@@ -321,9 +295,8 @@ struct AIEstimateView: View {
             modeSegment(.snap, title: "Photo")
             modeSegment(.describe, title: "Décrire")
         }
-        .padding(5)
-        .background(dark ? AnyShapeStyle(Color.black.opacity(0.75)) : AnyShapeStyle(Theme.raised2),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(1)
+        .background(dark ? AnyShapeStyle(Color.black.opacity(0.75)) : AnyShapeStyle(Theme.raised2), in: Capsule())
     }
 
     private func modeSegment(_ value: Mode, title: String) -> some View {
@@ -346,7 +319,7 @@ struct AIEstimateView: View {
                 .padding(.horizontal, 20)
                 .frame(height: 44)
                 .background {
-                    if isSelected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white) }
+                    if isSelected { Capsule().fill(Color.white) }
                 }
                 .contentShape(Rectangle())
         }

@@ -109,6 +109,7 @@ enum Theme {
     static let cornerRadius: CGFloat = 8
     /// Cards (dashboard tiles, food cards, program cards).
     static let cardRadius: CGFloat = 10
+    static let buttonRadius: CGFloat = 12
     static let hairline: CGFloat = 1
 
     // MARK: Typography (DM Sans, bundled in Resources/Fonts, registered at launch)
@@ -143,6 +144,8 @@ enum Theme {
     static let numberLarge = font(22, .bold, relativeTo: .title2)
     static let title = font(20, .semibold, relativeTo: .title3)
     static let headline = font(15, .medium, relativeTo: .headline)
+    /// Labels and values of form rows and panels.
+    static let row = font(16, .regular, relativeTo: .body)
     static let body = font(15, .regular, relativeTo: .body)
     static let callout = font(14, .regular, relativeTo: .callout)
     static let caption = font(12, .regular, relativeTo: .caption)
@@ -154,25 +157,6 @@ enum Theme {
                      "ArchivoExpanded-ExtraBold"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
-    }
-}
-
-/// Small orange flame + kcal value, as on OpenNutrition ("🔥 105 kcal").
-struct KcalLabel: View {
-    var kcal: Double
-    var font: Font = Theme.caption
-    var color: Color = Theme.textSecondary
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "flame.fill")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(Theme.flame)
-            Text("\(Formatters.number(kcal, maxFractionDigits: 0)) kcal")
-                .font(font)
-                .monospacedDigit()
-                .foregroundStyle(color)
         }
     }
 }
@@ -226,24 +210,5 @@ struct ProgressBar: View {
         }
         .frame(height: height)
         .animation(.quick, value: value)
-    }
-}
-
-/// Circular progress ring.
-struct RingView: View {
-    var progress: Double
-    var color: Color
-    var lineWidth: CGFloat = 10
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(color.opacity(0.18), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: min(max(progress, 0), 1))
-                .stroke(progress > 1.05 ? Theme.overTarget : color,
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .animation(.quick, value: progress)
     }
 }

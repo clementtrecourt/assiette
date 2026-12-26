@@ -75,44 +75,30 @@ struct AssietteApp: App {
         UITabBar.appearance().selectionIndicatorImage = UIImage()
     }
 
-    /// Navigation bars: DM Sans for inline and large titles and for toolbar text buttons
-    /// (UIKit appearance, since SwiftUI's `navigationTitle` and toolbar buttons otherwise use SF).
-    /// Background stays the system default (transparent at scroll edge, blurred when scrolled).
+    /// Navigation bars look like the headers of the main tabs: raised band without a hairline,
+    /// centered 18 pt regular title, plain bold chevron (UIKit appearance, since SwiftUI's
+    /// `navigationTitle` otherwise uses SF and a transparent bar).
     private static func configureNavigationBarAppearance() {
-        let title = UIColor(Theme.textPrimary)
-        var titleAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: title]
-        var largeTitleAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: title]
-        if let font = UIFont(name: "DMSans-Bold", size: 17) {
-            titleAttributes[.font] = UIFontMetrics(forTextStyle: .headline).scaledFont(for: font)
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor(Theme.raised)
+        appearance.shadowColor = .clear
+        var title: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor(Theme.textPrimary)]
+        if let font = UIFont(name: "DMSans-Regular", size: 18) {
+            title[.font] = UIFontMetrics(forTextStyle: .headline).scaledFont(for: font)
         }
-        if let font = UIFont(name: "DMSans-Bold", size: 34) {
-            largeTitleAttributes[.font] = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: font)
-        }
-        var buttonAttributes: [NSAttributedString.Key: Any] = [:]
-        if let font = UIFont(name: "DMSans-Medium", size: 17) {
-            buttonAttributes[.font] = UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
-        }
-
-        func styled(_ appearance: UINavigationBarAppearance) -> UINavigationBarAppearance {
-            appearance.titleTextAttributes = titleAttributes
-            appearance.largeTitleTextAttributes = largeTitleAttributes
-            for buttons in [appearance.buttonAppearance, appearance.doneButtonAppearance] {
-                buttons.normal.titleTextAttributes = buttonAttributes
-                buttons.highlighted.titleTextAttributes = buttonAttributes
-                buttons.disabled.titleTextAttributes = buttonAttributes
-            }
-            return appearance
-        }
-
-        let standard = UINavigationBarAppearance()
-        standard.configureWithDefaultBackground()
-        let scrollEdge = UINavigationBarAppearance()
-        scrollEdge.configureWithTransparentBackground()
+        appearance.titleTextAttributes = title
+        let chevron = UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.5, weight: .bold))
+        appearance.setBackIndicatorImage(chevron, transitionMaskImage: chevron)
+        let back = UIBarButtonItemAppearance(style: .plain)
+        back.normal.titleTextAttributes = [.foregroundColor: UIColor.clear]
+        back.highlighted.titleTextAttributes = [.foregroundColor: UIColor.clear]
+        appearance.backButtonAppearance = back
 
         let navigationBar = UINavigationBar.appearance()
-        navigationBar.standardAppearance = styled(standard)
-        navigationBar.compactAppearance = styled(UINavigationBarAppearance(barAppearance: standard))
-        navigationBar.scrollEdgeAppearance = styled(scrollEdge)
+        navigationBar.standardAppearance = appearance
+        navigationBar.compactAppearance = appearance
+        navigationBar.scrollEdgeAppearance = appearance
     }
 
     var body: some Scene {
@@ -126,6 +112,7 @@ struct AssietteApp: App {
                 .environment(\.locale, Formatters.locale)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
+                .toggleStyle(AppToggleStyle())
         }
         .modelContainer(AssietteStore.container)
         .backgroundTask(.appRefresh(NutritionSync.refreshTaskID)) { await NutritionSync.backgroundRefresh() }
@@ -179,6 +166,14 @@ struct RootView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !appState.dashboardDetailShown { AddDock() }
                 }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if let update = updates.available, !appState.dashboardDetailShown {
+                        UpdateBanner(update: update, onUpdate: openFeather, onDismiss: {
+                            withAnimation { updates.dismiss() }
+                        })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
                 .tabItem { Label { Text("Accueil") } icon: { Image(uiImage: RootTabIcon.image(appState.selectedTab == .progress ? "Glyph-accueil-active" : "Glyph-accueil")) } }
                 .tag(AppTab.progress)
 
@@ -204,14 +199,6 @@ struct RootView: View {
         // Reference tab bar is ~7 pt taller (top hairline 90 pt above the screen bottom; items
         // keep their place under it): raises the bar's top edge and the floating search bar.
         .background(RootTabBarExtraHeight(extra: 7) { appState.showingShortcuts = true })
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let update = updates.available {
-                UpdateBanner(update: update, onUpdate: openFeather, onDismiss: {
-                    withAnimation { updates.dismiss() }
-                })
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
         .animation(.easeOut(duration: 0.25), value: updates.available)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { leftAt = .now }

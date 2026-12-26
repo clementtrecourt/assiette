@@ -21,55 +21,25 @@ struct ProgressAddWeightSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    DatePicker("Date", selection: $date, in: ...Date.now,
-                               displayedComponents: [.date, .hourAndMinute])
-                        .tint(Theme.calories)
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textBody)
-                    HStack {
-                        Label("Poids", systemImage: "scalemass")
-                            .font(Theme.body)
-                            .foregroundStyle(Theme.textBody)
-                        Spacer()
+                    FieldRow("Poids", unit: "kg", dot: Theme.weight) {
                         TextField("0,0", text: $text)
-                            .font(Theme.font(17, .bold, relativeTo: .body))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.textPrimary)
                             .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
                             .focused($fieldFocused)
-                            .frame(maxWidth: 120)
-                        Text("kg")
-                            .font(Theme.body)
-                            .foregroundStyle(Theme.textTertiary)
                     }
+                    DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                        .tint(Theme.calories)
                 } footer: {
                     if !text.isEmpty && parsedKg == nil {
-                        Text("Saisissez un poids entre 20 et 400 kg.")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.overTarget)
+                        FormFooter("Saisissez un poids entre 20 et 400 kg.", color: Theme.overTarget)
                     } else {
-                        Text("Pour des mesures comparables, pesez-vous le matin, à jeun.")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.textTertiary)
+                        FormFooter("Pour des mesures comparables, pesez-vous le matin, à jeun.")
                     }
                 }
-                .listRowBackground(Theme.raised)
-                .listRowSeparatorTint(Theme.separator)
+                .formRow()
             }
-            .themedBackground()
+            .appForm()
             .navigationTitle("Nouvelle pesée")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enregistrer") { save() }
-                        .font(Theme.headline)
-                        .disabled(parsedKg == nil)
-                }
-            }
+            .toolbar { EditorToolbar(canSave: parsedKg != nil, onCancel: { dismiss() }, onSave: save) }
             .onAppear { fieldFocused = true }
             .task {
                 // Fallback: inside a Form in a sheet, the field may not be in the window yet
@@ -78,7 +48,7 @@ struct ProgressAddWeightSheet: View {
                 if !fieldFocused { fieldFocused = true }
             }
         }
-        .presentationDetents([.medium, .large])
+        .appSheet([.medium, .large], background: Theme.background)
     }
 
     private func save() {
@@ -99,8 +69,7 @@ struct ProgressWeightRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Formatters.dayTitle(entry.date))
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textBody)
+                    .foregroundStyle(Theme.textPrimary)
                 Text(entry.date.formatted(.dateTime.hour().minute().locale(Formatters.locale)))
                     .font(Theme.caption)
                     .monospacedDigit()
@@ -109,7 +78,7 @@ struct ProgressWeightRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(ProgressStats.kg(entry.kg))
-                    .font(Theme.headline)
+                    .font(Theme.font(16, .medium, relativeTo: .body))
                     .monospacedDigit()
                     .foregroundStyle(Theme.textPrimary)
                 if let previousKg {
@@ -135,7 +104,7 @@ struct ProgressWeightHistoryView: View {
                 ThemedUnavailableView(title: "Aucune pesée",
                                       systemImage: "scalemass",
                                       description: "Ajoutez votre première pesée pour suivre votre évolution.")
-                    .listRowBackground(Theme.background)
+                    .listRowBackground(Color.clear)
             } else {
                 Section {
                     ForEach(Array(weights.enumerated()), id: \.element.persistentModelID) { index, entry in
@@ -144,26 +113,17 @@ struct ProgressWeightHistoryView: View {
                     }
                     .onDelete(perform: delete)
                 } footer: {
-                    Text(weights.count > 1 ? "\(weights.count) pesées" : "1 pesée")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textTertiary)
+                    FormFooter("\(ProfileBackup.plural(weights.count, "pesée", "pesées")). Balayez une ligne vers la gauche pour la supprimer.")
                 }
-                .listRowBackground(Theme.background)
-                .listRowSeparatorTint(Theme.separator)
+                .formRow()
             }
         }
-        .themedBackground()
+        .appForm()
         .navigationTitle("Pesées")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingAdd = true
-                } label: {
-                    Label("Ajouter une pesée", systemImage: "plus")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                EditButton()
+                Button("Ajouter une pesée", systemImage: "plus") { showingAdd = true }
+                    .labelStyle(.iconOnly)
             }
         }
         .sheet(isPresented: $showingAdd) {

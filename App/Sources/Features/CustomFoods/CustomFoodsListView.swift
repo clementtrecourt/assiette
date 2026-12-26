@@ -69,19 +69,10 @@ struct CustomFoodsListView: View {
     var body: some View {
         let foods = filteredFoods
         List {
-            Section {
-                segmentChips
-            }
-            .listRowBackground(Theme.background)
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-
             if foods.isEmpty {
-                Section {
-                    emptyState
-                }
-                .listRowBackground(Theme.background)
-                .listRowSeparator(.hidden)
+                emptyState
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else {
                 Section {
                     ForEach(foods) { food in
@@ -93,36 +84,30 @@ struct CustomFoodsListView: View {
                                     Label("Supprimer", systemImage: "trash")
                                 }
                             }
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if isPicking {
-                                    Button {
-                                        sheet = .edit(food)
-                                    } label: {
-                                        Label("Modifier", systemImage: "pencil")
-                                    }
-                                    .tint(Theme.textTertiary)
-                                }
-                            }
                             .contextMenu {
                                 contextMenu(for: food)
                             }
                     }
-                } header: {
-                    CustomFoodsSectionHeader(countLabel(foods.count))
                 } footer: {
                     if let pickContext {
-                        CustomFoodsFooterText("Touchez un élément pour l'ajouter à « \(pickContext.meal.label) ». Le crayon permet de le modifier.")
+                        FormFooter("Touchez un élément pour l'ajouter à « \(pickContext.meal.label) ». Appui long pour le modifier.")
                     }
                 }
-                .customFoodsRow()
+                .formRow()
             }
         }
-        .listStyle(.plain)
-        .themedBackground()
-        .tint(Theme.textPrimary)
-        .navigationTitle("Mes aliments")
-        .searchable(text: $searchText, prompt: segment == .recipes ? "Rechercher une recette" : "Rechercher un aliment")
-        .autocorrectionDisabled()
+        .appForm()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 12) {
+                SearchField(prompt: segment == .recipes ? "Rechercher une recette" : "Rechercher un aliment", text: $searchText)
+                ToolSegments(options: CustomFoodsSegment.allCases.map { ($0, $0.label) }, selection: $segment)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .background(Theme.raised)
+        }
+        .navigationTitle("Aliments et recettes")
         .animation(.default, value: segment)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -156,41 +141,16 @@ struct CustomFoodsListView: View {
 
     // MARK: - Rows
 
-    @ViewBuilder
+    /// The row every food list uses, for one serving when known.
     private func row(for food: CustomFood) -> some View {
-        if isPicking {
-            HStack(spacing: 8) {
-                Button {
-                    sheet = .log(food.item)
-                } label: {
-                    CustomFoodsListRow(food: food)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-
-                Button {
-                    sheet = .edit(food)
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.textBody)
-                        .frame(width: 28, height: 28)
-                        .overlay(Circle().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Modifier")
-            }
-        } else {
-            Button {
-                sheet = .edit(food)
-            } label: {
-                CustomFoodsListRow(food: food)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
+        Button {
+            sheet = isPicking ? .log(food.item) : .edit(food)
+        } label: {
+            FoodRowView(item: food.item)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in FoodRowView.textLeading }
     }
 
     @ViewBuilder
@@ -232,7 +192,7 @@ struct CustomFoodsListView: View {
                 emptyDescription("Composez vos plats à partir d'ingrédients pour les ajouter en une fois au journal.")
             } actions: {
                 Button("Nouvelle recette") { sheet = .newRecipe }
-                    .buttonStyle(CustomFoodsCompactButtonStyle())
+                    .buttonStyle(AppButtonStyle(fillsWidth: false))
             }
         } else {
             ContentUnavailableView {
@@ -241,19 +201,8 @@ struct CustomFoodsListView: View {
                 emptyDescription("Créez vos propres aliments à partir de leur étiquette nutritionnelle.")
             } actions: {
                 Button("Nouvel aliment") { sheet = .newFood }
-                    .buttonStyle(CustomFoodsCompactButtonStyle())
+                    .buttonStyle(AppButtonStyle(fillsWidth: false))
             }
-        }
-    }
-
-    private var segmentChips: some View {
-        HStack(spacing: 6) {
-            ForEach(CustomFoodsSegment.allCases) { item in
-                CustomFoodsChip(title: item.label, isSelected: segment == item) {
-                    segment = item
-                }
-            }
-            Spacer(minLength: 0)
         }
     }
 
@@ -272,13 +221,6 @@ struct CustomFoodsListView: View {
         Text(text)
             .font(Theme.callout)
             .foregroundStyle(Theme.textSecondary)
-    }
-
-    private func countLabel(_ count: Int) -> String {
-        switch segment {
-        case .foods: count == 1 ? "1 aliment" : "\(count) aliments"
-        case .recipes: count == 1 ? "1 recette" : "\(count) recettes"
-        }
     }
 
     // MARK: - Sheets
@@ -325,85 +267,6 @@ struct CustomFoodsListView: View {
         withAnimation {
             modelContext.insert(copy)
             try? modelContext.save()
-        }
-    }
-}
-
-// MARK: - Row
-
-private struct CustomFoodsListRow: View {
-    let food: CustomFood
-
-    private var unit: String { food.isLiquid ? "ml" : "g" }
-
-    private var servingGrams: Double? {
-        guard let grams = food.servingGrams, grams > 0 else { return nil }
-        return grams
-    }
-
-    /// Values for one serving when known, else per 100 g.
-    private var shownValues: NutrientValues {
-        if let servingGrams { return food.per100.forGrams(servingGrams) }
-        return food.per100
-    }
-
-    private var subtitle: String {
-        var parts: [String] = []
-        if let brand = food.brand, !brand.isEmpty { parts.append(brand) }
-        if food.isRecipe {
-            let count = food.ingredients.count
-            parts.append(count == 1 ? "1 ingrédient" : "\(count) ingrédients")
-        }
-        if let servingGrams {
-            let label = food.servingLabel ?? "1 portion"
-            parts.append("\(label) (\(Formatters.number(servingGrams, maxFractionDigits: 0)) \(unit))")
-        } else {
-            parts.append("pour 100 \(unit)")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        let values = shownValues
-        HStack(spacing: 12) {
-            FoodIconView(item: food.item, size: 32)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(food.name)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .foregroundStyle(Theme.textBody)
-                    .lineLimit(2)
-                HStack(spacing: 5) {
-                    KcalLabel(kcal: values.calories, color: Theme.textBody)
-                    Text("·")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textQuaternary)
-                    Text(subtitle)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 9) {
-                    macroValue("P", values.protein, color: Theme.protein)
-                    macroValue("G", values.carbs, color: Theme.carbs)
-                    macroValue("L", values.fat, color: Theme.fat)
-                }
-            }
-
-            Spacer(minLength: 8)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func macroValue(_ letter: String, _ value: Double, color: Color) -> some View {
-        HStack(spacing: 2) {
-            Text(letter)
-                .font(Theme.font(11, .bold, relativeTo: .caption2))
-                .foregroundStyle(color)
-            Text("\(Formatters.number(value, maxFractionDigits: value < 10 ? 1 : 0)) g")
-                .font(Theme.font(11, .regular, relativeTo: .caption2))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
         }
     }
 }

@@ -41,13 +41,10 @@ struct UpdateBanner: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 10)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                .stroke(Theme.cardBorder, lineWidth: Theme.hairline)
-        )
+        .background(Theme.tile, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 6)
+        .background(Theme.raised)
     }
 }

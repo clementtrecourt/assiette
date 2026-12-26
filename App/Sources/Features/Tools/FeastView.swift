@@ -59,15 +59,15 @@ struct FeastView: View {
             ToolSegments(options: [(EngineFeast.Mode.none, "Rien"), (.light, "Léger"), (.full, "Tout")], selection: $mode)
             ToolCard {
                 VStack(alignment: .leading, spacing: 0) {
-                    ToolRow(label: "Les \(EngineFeast.spreadDays) jours suivants",
+                    InfoRow(label: "Les \(EngineFeast.spreadDays) jours suivants",
                             value: "\(Formatters.kcal(plan.following.first ?? 0)) / jour")
-                    ToolRow(label: "Effet durable sur le poids", value: "+\(Formatters.number(plan.kg, maxFractionDigits: 2)) kg")
+                    InfoRow(label: "Effet durable sur le poids", value: "+\(Formatters.number(plan.kg, maxFractionDigits: 2)) kg")
                     ToolNote("La balance montera bien plus le lendemain : c'est surtout de l'eau et du sel.")
                 }
             }
             if !upcoming.isEmpty { planned }
         } footer: {
-            ToolButton(title: "Programmer ces jours", action: save)
+            PinnedButton(title: "Programmer ces jours", action: save)
         }
     }
 
@@ -101,7 +101,7 @@ struct FeastView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Déjà programmé").font(Theme.headline)
                 ForEach(upcoming, id: \.day) { item in
-                    ToolRow(label: CoachingFormat.capitalized(CoachingFormat.shortWeekdayDay(item.day)),
+                    InfoRow(label: CoachingFormat.capitalized(CoachingFormat.shortWeekdayDay(item.day)),
                             value: Formatters.kcal(Double(item.kcal)))
                 }
                 Button("Tout annuler", role: .destructive) {

@@ -58,9 +58,9 @@ struct RoadmapView: View {
     private func figures(average: Double, rate: Double?) -> some View {
         ToolCard {
             VStack(spacing: 0) {
-                ToolRow(label: "Moyenne 7 jours", value: "\(Formatters.number(average, maxFractionDigits: 2)) kg", color: Theme.weight)
-                if let rate { ToolRow(label: "Sur une semaine", value: "\(CoachingFormat.signed(rate, digits: 2)) kg") }
-                if let ceiling = store.plan.ceilingKg { ToolRow(label: "Plafond de prise", value: CoachingFormat.kg(ceiling)) }
+                InfoRow(label: "Moyenne 7 jours", value: "\(Formatters.number(average, maxFractionDigits: 2)) kg", color: Theme.weight)
+                if let rate { InfoRow(label: "Sur une semaine", value: "\(CoachingFormat.signed(rate, digits: 2)) kg") }
+                if let ceiling = store.plan.ceilingKg { InfoRow(label: "Plafond de prise", value: CoachingFormat.kg(ceiling)) }
             }
         }
     }
@@ -226,7 +226,7 @@ private struct RoadmapEditor: View {
                         }
                         DatePicker("Du", selection: $draft.start, displayedComponents: .date)
                         DatePicker("Au", selection: $draft.end, in: draft.start..., displayedComponents: .date)
-                        ToolNumberField(label: "Calories", unit: "kcal", text: $draft.kcal)
+                        FieldRow("Calories", unit: "kcal") { TextField("0", text: $draft.kcal).keyboardType(.decimalPad) }
                         rateField("Rythme lent", $draft.slow)
                         rateField("Rythme rapide", $draft.fast)
                     }
@@ -244,30 +244,22 @@ private struct RoadmapEditor: View {
                 .buttonStyle(.plain)
             ToolCard {
                 VStack(spacing: 10) {
-                    ToolNumberField(label: "Plafond de prise", unit: "kg", text: $ceiling)
-                    ToolNumberField(label: "Cible, de", unit: "kg", text: $goalLow)
-                    ToolNumberField(label: "à", unit: "kg", text: $goalHigh)
+                    FieldRow("Plafond de prise", unit: "kg") { TextField("0", text: $ceiling).keyboardType(.decimalPad) }
+                    FieldRow("Cible, de", unit: "kg") { TextField("0", text: $goalLow).keyboardType(.decimalPad) }
+                    FieldRow("à", unit: "kg") { TextField("0", text: $goalHigh).keyboardType(.decimalPad) }
                 }
             }
             ToolNote(phases == nil ? "Complétez chaque phase. Deux phases ne peuvent pas se chevaucher."
                      : "Rythmes en kg par semaine, négatifs pour une perte (exemple : -0,4). Le plan sert à la projection : il ne change pas vos objectifs du jour.")
         } footer: {
-            ToolButton(title: "Enregistrer", isEnabled: phases != nil, action: save)
+            PinnedButton(title: "Enregistrer", isEnabled: phases != nil, action: save)
         }
         .onAppear(perform: load)
     }
 
     private func rateField(_ label: String, _ text: Binding<String>) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField("0,15", text: text)
-                .keyboardType(.numbersAndPunctuation)
-                .multilineTextAlignment(.trailing)
-                .font(Theme.font(18, .bold, relativeTo: .title3))
-                .frame(maxWidth: 90)
-                .accessibilityLabel(label)
-            Text("kg/sem").foregroundStyle(Theme.textTertiary)
+        FieldRow(label, unit: "kg/sem.") {
+            TextField("0,15", text: text).keyboardType(.numbersAndPunctuation)
         }
     }
 

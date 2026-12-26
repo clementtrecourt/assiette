@@ -100,15 +100,7 @@ struct ToolPage<Content: View, Footer: View>: View {
                     .minimumScaleFactor(0.6)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 40, height: 40)
-                        .background(Theme.raised2, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Fermer")
+                CloseButton { dismiss() }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -136,22 +128,6 @@ struct ToolCard<Content: View>: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .themedCard()
-    }
-}
-
-/// White pinned button, above the keyboard.
-struct ToolButton: View {
-    let title: String
-    var isEnabled = true
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(ProfilePrimaryButtonStyle())
-            .disabled(!isEnabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Theme.background)
     }
 }
 
@@ -185,23 +161,6 @@ struct ToolVerdict: View {
     }
 }
 
-struct ToolRow: View {
-    let label: String
-    let value: String
-    var color: Color = Theme.textPrimary
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(Theme.textSecondary)
-            Spacer(minLength: 8)
-            Text(value).font(Theme.headline).foregroundStyle(color).monospacedDigit()
-        }
-        .font(Theme.body)
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Segmented choice in the app's style (white pill on a dark capsule).
 struct ToolSegments<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
@@ -229,28 +188,6 @@ struct ToolSegments<Value: Hashable>: View {
         .padding(1)
         .background(Theme.raised2, in: Capsule())
         .sensoryFeedback(.selection, trigger: selection)
-    }
-}
-
-/// Decimal field with its unit; focused by the page that owns it.
-struct ToolNumberField: View {
-    let label: String
-    let unit: String
-    @Binding var text: String
-
-    var body: some View {
-        HStack {
-            Text(label)
-            Spacer(minLength: 8)
-            TextField("0", text: $text)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .font(Theme.font(18, .bold, relativeTo: .title3))
-                .monospacedDigit()
-                .frame(maxWidth: 110)
-                .accessibilityLabel(label)
-            Text(unit).foregroundStyle(Theme.textTertiary)
-        }
     }
 }
 
@@ -282,40 +219,29 @@ struct ToolFoodPicker: View {
         let knownIDs = Set(known.map(\.id))
         NavigationStack {
             List {
-                TextField("Riz, poulet, huile…", text: $query)
-                    .focused($isFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .listRowBackground(Theme.raised)
-                ForEach(known + results.filter { !knownIDs.contains($0.id) }) { item in
-                    Button {
-                        onPick(item)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 10) {
-                            FoodIconView(item: item, size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name).lineLimit(2)
-                                Text("\(Formatters.kcal(item.per100.calories)) / 100 \(item.unitSymbol)")
-                                    .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                            }
+                Section {
+                    ForEach(known + results.filter { !knownIDs.contains($0.id) }) { item in
+                        Button {
+                            onPick(item)
+                            dismiss()
+                        } label: {
+                            FoodRowView(item: item, grams: 100, highlight: query)
+                                .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in FoodRowView.textLeading }
                     }
-                    .buttonStyle(.plain)
-                    .listRowBackground(Theme.background)
                 }
+                .formRow()
                 AttributionFooter()
-                    .listRowBackground(Theme.background)
-                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
-            .listStyle(.plain)
-            .themedBackground()
-            .themedText()
+            .appForm()
+            .searchHeader("Riz, poulet, huile…", text: $query, isFocused: $isFocused)
             .navigationTitle("Choisir un aliment")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
+            .toolbar { EditorToolbar(cancelTitle: "Fermer", onCancel: { dismiss() }) }
         }
+        .appSheet([.large], background: Theme.background)
         .task {
             try? await Task.sleep(for: .milliseconds(400))
             isFocused = true

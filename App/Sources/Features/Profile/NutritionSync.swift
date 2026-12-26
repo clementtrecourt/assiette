@@ -381,42 +381,55 @@ struct NutritionSyncSettings: View {
     @AppStorage(NutritionSync.lastKey) private var last = 0.0
     @AppStorage(NutritionSync.statusKey) private var status = ""
     @State private var token = ""
+
     var body: some View {
         Form {
-            Section("Serveur personnel") {
-                Text("Utilisez l’adresse HTTPS et la clé d’écriture d’appairage du serveur. Le bilan hebdomadaire contient les totaux, les objectifs et les pesées des 28 derniers jours.")
-                TextField("URL HTTPS du relevé", text: $address)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(enabled)
-                    .onChange(of: address) { _, _ in
-                        token = ""
-                        archive = false
-                        UserDefaults.standard.removeObject(forKey: NutritionSync.ackKey)
-                        UserDefaults.standard.removeObject(forKey: NutritionSync.ackStatusKey)
+            Group {
+                Section {
+                    TextField("URL HTTPS du relevé", text: $address)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(enabled)
+                        .onChange(of: address) { _, _ in
+                            token = ""
+                            archive = false
+                            UserDefaults.standard.removeObject(forKey: NutritionSync.ackKey)
+                            UserDefaults.standard.removeObject(forKey: NutritionSync.ackStatusKey)
+                        }
+                    SecureField("Clé d’écriture", text: $token).disabled(enabled)
+                    Toggle("Synchroniser", isOn: Binding(get: { enabled }, set: { active in
+                        // Copied text often brings a space or a line break along.
+                        token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if active && !SyncCredential.save(token) { status = "Clé impossible à enregistrer."; return }
+                        enabled = active
+                        status = active ? "En attente" : ""
+                        NutritionSync.scheduleRefresh()
+                    })).disabled(!enabled && (NutritionSync.pairingURL(address) == nil || token.isEmpty))
+                } header: {
+                    FormHeader("Serveur personnel")
+                } footer: {
+                    FormFooter("Utilisez l’adresse HTTPS et la clé d’écriture d’appairage du serveur. Le bilan hebdomadaire contient les totaux, les objectifs et les pesées des 28 derniers jours.")
+                }
+                Section {
+                    Toggle("Toutes mes données", isOn: $archive).disabled(!enabled)
+                } footer: {
+                    FormFooter("En plus du bilan, envoie tout l’historique : journal, pesées, totaux importés de Santé, eau, recettes, favoris, profil et programme. Les agents du serveur (Claude, Codex) peuvent tout lire et tout modifier : leurs changements s’appliquent au prochain envoi, sauf si vous avez modifié quelque chose sur l’iPhone entre-temps. Le serveur garde les versions précédentes. Désactiver arrête les envois et les modifications sans effacer la copie déjà reçue.")
+                }
+                Section {
+                    Button("Synchroniser maintenant") {
+                        status = "En attente"
+                        NotificationCenter.default.post(name: NutritionSync.syncNow, object: nil)
                     }
-                SecureField("Clé d’écriture", text: $token).disabled(enabled)
-                Toggle("Synchroniser", isOn: Binding(get: { enabled }, set: { active in
-                    // Copied text often brings a space or a line break along.
-                    token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if active && !SyncCredential.save(token) { status = "Clé impossible à enregistrer."; return }
-                    enabled = active
-                    status = active ? "En attente" : ""
-                    NutritionSync.scheduleRefresh()
-                })).disabled(!enabled && (NutritionSync.pairingURL(address) == nil || token.isEmpty))
+                    .foregroundStyle(enabled ? Theme.textPrimary : Theme.textQuaternary)
+                    .disabled(!enabled)
+                    if !status.isEmpty { InfoRow(label: "État", value: status) }
+                    if last > 0 {
+                        InfoRow(label: "Dernier envoi", value: Date(timeIntervalSince1970: last)
+                            .formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Formatters.locale)))
+                    }
+                }
             }
-            Section {
-                Toggle("Synchroniser toutes mes données", isOn: $archive).disabled(!enabled)
-            } footer: {
-                Text("En plus du bilan, envoie tout l’historique : journal, pesées, totaux importés de Santé, eau, recettes, favoris, profil et programme. Les agents du serveur (Claude, Codex) peuvent tout lire et tout modifier : leurs changements s’appliquent au prochain envoi, sauf si vous avez modifié quelque chose sur l’iPhone entre-temps. Le serveur garde les versions précédentes. Désactiver arrête les envois et les modifications sans effacer la copie déjà reçue.")
-            }
-            Section {
-                Button("Synchroniser maintenant") {
-                    status = "En attente"
-                    NotificationCenter.default.post(name: NutritionSync.syncNow, object: nil)
-                }.disabled(!enabled)
-                if !status.isEmpty { Text(status) }
-                if last > 0 { Text("Dernier envoi réussi : \(Date(timeIntervalSince1970: last).formatted())") }
-            }
+            .formRow()
         }
+        .appForm()
         .navigationTitle("Synchronisation serveur")
         .onAppear { token = SyncCredential.read() ?? "" }
     }

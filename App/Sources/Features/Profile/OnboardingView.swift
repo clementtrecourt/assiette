@@ -69,7 +69,7 @@ struct OnboardingView: View {
             .clipped()
             footer
         }
-        .background(Theme.background.ignoresSafeArea())
+        .background(Theme.raised.ignoresSafeArea())
         .foregroundStyle(Theme.textPrimary)
         .tint(Theme.accent)
         .sensoryFeedback(.selection, trigger: selectionTrigger)
@@ -93,50 +93,21 @@ struct OnboardingView: View {
     // MARK: - Chrome
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                go(to: Step(rawValue: step.rawValue - 1) ?? .welcome)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 34, height: 34)
-                    .overlay(Circle().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline))
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel("Retour")
-            ProgressBar(value: Double(step.rawValue), total: Double(Step.allCases.count - 1),
-                        color: Theme.accent, height: 2)
-            Text("\(step.rawValue)/\(Step.allCases.count - 1)")
-                .font(Theme.font(12, .medium, relativeTo: .footnote))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-                .frame(minWidth: 28, alignment: .trailing)
-                .accessibilityLabel("Étape \(step.rawValue) sur \(Step.allCases.count - 1)")
+        GoalFlowHeader(title: "Configuration", progress: Double(step.rawValue) / Double(Step.allCases.count - 1)) {
+            go(to: Step(rawValue: step.rawValue - 1) ?? .welcome)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
     }
 
     private var footer: some View {
-        VStack(spacing: 12) {
-            Button {
-                advance()
-            } label: {
-                Text(primaryTitle)
-            }
-            .buttonStyle(ProfilePrimaryButtonStyle())
-
+        VStack(spacing: 4) {
+            PinnedButton(title: primaryTitle, background: Theme.raised, action: advance)
             if step == .welcome {
                 Button("Restaurer une sauvegarde") { showImporter = true }
-                    .font(Theme.font(15, .medium, relativeTo: .subheadline))
+                    .font(Theme.font(16, .medium, relativeTo: .body))
                     .foregroundStyle(Theme.textPrimary)
+                    .frame(height: 44)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
     }
 
     private var primaryTitle: String {
@@ -188,10 +159,9 @@ struct OnboardingView: View {
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(.top, 48)
                 VStack(spacing: 8) {
-                    Text("Bienvenue dans Assiette")
-                        .font(Theme.font(30, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
+                    Text("ASSIETTE")
+                        .font(Theme.screenTitle(30))
+                        .tracking(Theme.screenTitleTracking)
                     Text("Suivez vos repas, vos calories et vos macronutriments, simplement et en privé.")
                         .font(Theme.body)
                         .foregroundStyle(Theme.textSecondary)
@@ -215,7 +185,7 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -245,37 +215,33 @@ struct OnboardingView: View {
     }
 
     private func stepTitle(_ title: String, _ subtitle: String? = nil) -> some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(Theme.font(26, .bold, relativeTo: .title))
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 8) {
+            FlowQuestion(title)
             if let subtitle {
                 Text(subtitle)
-                    .font(Theme.callout)
+                    .font(Theme.row)
                     .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 24)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 16)
     }
 
     private var sexStep: some View {
         ScrollView {
             VStack(spacing: 24) {
                 stepTitle("Vous êtes…", "Utilisé pour estimer votre métabolisme de base.")
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     ForEach(Sex.allCases) { option in
-                        OnboardingChoiceRow(title: option.label, detail: nil,
-                                            systemImage: "person.fill",
-                                            isSelected: sex == option) {
+                        ProgramWizardOptionCard(symbol: "person.fill", title: option.label, detail: nil,
+                                                isSelected: sex == option) {
                             sex = option
                             selectionTrigger += 1
                         }
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -290,7 +256,7 @@ struct OnboardingView: View {
             }
             .pickerStyle(.wheel)
             .labelsHidden()
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             Spacer()
         }
     }
@@ -310,7 +276,7 @@ struct OnboardingView: View {
             }
             .pickerStyle(.wheel)
             .labelsHidden()
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             Spacer()
         }
     }
@@ -344,7 +310,7 @@ struct OnboardingView: View {
                 .clipped()
                 Text("kg").font(Theme.title).foregroundStyle(Theme.textSecondary)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             Spacer()
         }
     }
@@ -353,17 +319,16 @@ struct OnboardingView: View {
         ScrollView {
             VStack(spacing: 24) {
                 stepTitle("Votre niveau d'activité", "En dehors du sport ponctuel, sur une semaine typique.")
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     ForEach(ActivityLevel.allCases) { option in
-                        OnboardingChoiceRow(title: option.label, detail: option.detail,
-                                            systemImage: activitySymbol(option),
-                                            isSelected: activity == option) {
+                        ProgramWizardOptionCard(symbol: activitySymbol(option), title: option.label, detail: option.detail,
+                                                isSelected: activity == option) {
                             activity = option
                             selectionTrigger += 1
                         }
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
             }
             .padding(.bottom, 16)
         }
@@ -379,41 +344,28 @@ struct OnboardingView: View {
         }
     }
 
-    private func goalSymbol(_ goal: WeightGoal) -> String {
-        switch goal {
-        case .lose: return "arrow.down.right"
-        case .maintain: return "equal"
-        case .gain: return "arrow.up.right"
-        }
-    }
-
     private var goalStep: some View {
         ScrollView {
             VStack(spacing: 24) {
                 stepTitle("Votre objectif")
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     ForEach(WeightGoal.allCases) { option in
-                        OnboardingChoiceRow(title: option.label, detail: nil,
-                                            systemImage: goalSymbol(option),
-                                            isSelected: goal == option) {
+                        ProgramWizardOptionCard(symbol: GoalFlowView.symbol(option), title: GoalFlowView.title(option), detail: nil,
+                                                isSelected: goal == option) {
                             withAnimation(.quick) { goal = option }
                             selectionTrigger += 1
                         }
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
 
                 if goal != .maintain {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(goal == .lose ? "Perte par semaine (% du poids)" : "Prise par semaine (% du poids)")
                                 .font(Theme.headline)
-                            Picker("Rythme", selection: $weeklyRatePercent) {
-                                ForEach(Self.rates, id: \.self) { rate in
-                                    Text("\(Formatters.number(rate, maxFractionDigits: 2)) %").tag(rate)
-                                }
-                            }
-                            .pickerStyle(.segmented)
+                            ToolSegments(options: Self.rates.map { ($0, "\(Formatters.number($0, maxFractionDigits: 2)) %") },
+                                         selection: $weeklyRatePercent)
                             Text(rateHint)
                                 .font(Theme.caption)
                                 .foregroundStyle(Theme.textTertiary)
@@ -421,7 +373,6 @@ struct OnboardingView: View {
                         hairline
                         Toggle("Définir un poids cible", isOn: $hasTargetWeight.animation())
                             .font(Theme.headline)
-                            .tint(Theme.textSecondary)
                         if hasTargetWeight {
                             Stepper(value: $targetWeightKg, in: 30...250, step: 0.5) {
                                 Text("\(Formatters.number(targetWeightKg, maxFractionDigits: 1)) kg")
@@ -437,7 +388,7 @@ struct OnboardingView: View {
                     }
                     .padding(.top, 20)
                     .overlay(alignment: .top) { hairline }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 16)
                     .transition(.opacity)
                 }
             }
@@ -466,75 +417,55 @@ struct OnboardingView: View {
 
     private var summaryStep: some View {
         Form {
-            Section {
-                VStack(spacing: 4) {
-                    Text("Votre objectif quotidien")
-                        .font(Theme.label)
-                        .tracking(0.6)
-                        .textCase(.uppercase)
-                        .foregroundStyle(Theme.calories)
-                    Text(Formatters.kcal(calories))
-                        .font(Theme.font(44, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(Theme.textPrimary)
-                        .monospacedDigit()
-                    Text("Métabolisme de base \(Formatters.kcal(computed.bmr)) · Dépense estimée \(Formatters.kcal(computed.tdee))")
-                        .font(Theme.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.center)
+            Group {
+                Section {
+                    VStack(spacing: 4) {
+                        Text("Votre objectif quotidien")
+                            .font(Theme.callout)
+                            .foregroundStyle(Theme.textSecondary)
+                        Text(Formatters.kcal(calories))
+                            .font(Theme.font(44, .bold, relativeTo: .largeTitle))
+                            .monospacedDigit()
+                        Text("Métabolisme de base \(Formatters.kcal(computed.bmr)) · Dépense estimée \(Formatters.kcal(computed.tdee))")
+                            .font(Theme.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textTertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    ProfileMacroSplitView(protein: protein, carbs: carbs, fat: fat)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                ProfileMacroSplitView(protein: protein, carbs: carbs, fat: fat)
-            }
-            .profileListRow()
 
-            Section {
-                Toggle(isOn: $customizeTargets) {
-                    Text("Ajuster moi-même")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textBody)
+                Section {
+                    Toggle("Ajuster moi-même", isOn: $customizeTargets)
+                    if customizeTargets {
+                        ProfileNumberField("Calories", value: $calories, unit: "kcal", maxFractionDigits: 0, dot: Theme.calories)
+                        ProfileNumberField("Glucides", value: $carbs, unit: "g", maxFractionDigits: 0, dot: Theme.carbs)
+                        ProfileNumberField("Protéines", value: $protein, unit: "g", maxFractionDigits: 0, dot: Theme.protein)
+                        ProfileNumberField("Lipides", value: $fat, unit: "g", maxFractionDigits: 0, dot: Theme.fat)
+                    } else {
+                        InfoRow(label: "Glucides", value: CoachingFormat.grams(carbs), dot: Theme.carbs)
+                        InfoRow(label: "Protéines", value: CoachingFormat.grams(protein), dot: Theme.protein)
+                        InfoRow(label: "Lipides", value: CoachingFormat.grams(fat), dot: Theme.fat)
+                    }
+                    ProfileNumberField("Fibres", value: $fiber, unit: "g", maxFractionDigits: 0, dot: Theme.fiber)
+                    ProfileNumberField("Eau", value: $waterMl, unit: "ml", maxFractionDigits: 0, dot: Theme.water)
+                } header: {
+                    FormHeader("Objectifs")
+                } footer: {
+                    FormFooter(customizeTargets
+                         ? "Mode manuel : vos objectifs ne seront pas ajustés par le bilan hebdomadaire. Vous pourrez changer de mode dans Programme."
+                         : "Point de départ calculé avec la formule de Mifflin-St Jeor. Chaque semaine, le bilan les ajuste selon vos repas et vos pesées.")
                 }
-                .tint(Theme.textSecondary)
-                if customizeTargets {
-                    ProfileNumberField("Calories", value: $calories, unit: "kcal", maxFractionDigits: 0)
-                    ProfileNumberField("Protéines", value: $protein, unit: "g", maxFractionDigits: 0)
-                    ProfileNumberField("Glucides", value: $carbs, unit: "g", maxFractionDigits: 0)
-                    ProfileNumberField("Lipides", value: $fat, unit: "g", maxFractionDigits: 0)
-                } else {
-                    targetRow(.protein, protein)
-                    targetRow(.carbohydrates, carbs)
-                    targetRow(.totalFat, fat)
-                }
-                ProfileNumberField("Fibres", value: $fiber, unit: "g", maxFractionDigits: 0)
-                ProfileNumberField("Eau", value: $waterMl, unit: "ml", maxFractionDigits: 0)
-            } header: {
-                ProfileSectionHeader("Objectifs")
-            } footer: {
-                ProfileSectionFooter(customizeTargets
-                     ? "Mode manuel : vos objectifs ne seront pas ajustés par le bilan hebdomadaire. Vous pourrez changer de mode dans Programme."
-                     : "Point de départ calculé avec la formule de Mifflin-St Jeor. Chaque semaine, le bilan les ajuste selon vos repas et vos pesées.")
             }
-            .profileListRow()
+            .formRow()
         }
-        .listSectionSpacing(.compact)
-        .themedBackground()
-        .scrollDismissesKeyboard(.interactively)
+        .appForm()
         .onChange(of: customizeTargets) {
             if !customizeTargets { refreshComputedTargets() }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("OK") { ProfileKeyboard.dismiss() }
-            }
-        }
-    }
-
-    private func targetRow(_ key: NutrientKey, _ grams: Double) -> some View {
-        ProfileTargetRow(title: key.label,
-                         value: "\(Formatters.number(grams, maxFractionDigits: 0)) g",
-                         color: Theme.color(for: key))
+        .toolbar { KeyboardToolbar { ProfileKeyboard.dismiss() } }
     }
 
     private func refreshComputedTargets() {
@@ -611,63 +542,6 @@ struct OnboardingView: View {
             }
         case .failure(let error):
             errorMessage = error.localizedDescription
-        }
-    }
-}
-
-/// Selectable option used by the onboarding steps: 1 pt `separatorStrong` outline when idle,
-/// white outline + white icon tile (near-black symbol) when selected.
-private struct OnboardingChoiceRow: View {
-    let title: String
-    let detail: String?
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                icon
-                texts
-                Spacer(minLength: 8)
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20, weight: .regular))
-                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textQuaternary)
-            }
-            .padding(14)
-            .background(isSelected ? Theme.raised : Theme.background, in: shape)
-            .overlay(shape.strokeBorder(isSelected ? Theme.accent : Theme.separatorStrong,
-                                        lineWidth: isSelected ? 1.5 : Theme.hairline))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var icon: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(isSelected ? Theme.onAccent : Theme.textSecondary)
-            .frame(width: 38, height: 38)
-            .background(isSelected ? Theme.accent : Theme.raised,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Theme.headline)
-                .foregroundStyle(Theme.textPrimary)
-            if let detail {
-                Text(detail)
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.leading)
-            }
         }
     }
 }

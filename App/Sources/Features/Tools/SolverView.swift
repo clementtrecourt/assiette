@@ -63,7 +63,7 @@ struct SolverView: View {
             .buttonStyle(.plain)
             ToolNote("Bougez un curseur : la quantité est fixée et les autres se recalculent. Les quantités partent de ce que vous mangez d'habitude.")
         } footer: {
-            ToolButton(title: buttonTitle(after, targets), isEnabled: choices.contains { $0.food.grams > 0 }, action: log)
+            PinnedButton(title: buttonTitle(after, targets), isEnabled: choices.contains { $0.food.grams > 0 }, action: log)
         }
         .onAppear(perform: load)
         .sheet(isPresented: $isPicking) {

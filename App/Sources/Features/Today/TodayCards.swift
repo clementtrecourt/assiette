@@ -17,21 +17,6 @@ struct TodayHairline: View {
 
 // MARK: - Round icon button label
 
-/// 40 pt `raised2` circle with an SF Symbol (title bar buttons, MF size).
-struct TodayRoundIcon: View {
-    let systemName: String
-    var size: CGFloat = 40
-
-    var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(Theme.textBody)
-            .frame(width: size, height: size)
-            .background(Circle().fill(Theme.raised2))
-            .contentShape(Circle())
-    }
-}
-
 // MARK: - Pinned macro header
 
 /// Pinned header: 4 equal columns kcal / G / P / L (DESIGN.md macro order), each with the

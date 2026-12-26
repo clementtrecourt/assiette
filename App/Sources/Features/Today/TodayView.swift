@@ -105,7 +105,7 @@ struct TodayTitleBar<Accessory: View>: View {
 
     private func roundButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            TodayRoundIcon(systemName: systemName)
+            RoundIcon(systemName: systemName)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -138,24 +138,14 @@ struct TodayDatePickerSheet: View {
             .background(Theme.raised.ignoresSafeArea())
             .navigationTitle("Choisir un jour")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.raised, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Aujourd'hui") {
-                        go(to: Date.now.startOfDay)
-                        dismiss()
-                    }
-                    .font(Theme.body)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK") { dismiss() }
-                        .font(Theme.headline)
-                }
+                EditorToolbar(cancelTitle: "Aujourd'hui", saveTitle: "OK", onCancel: {
+                    go(to: Date.now.startOfDay)
+                    dismiss()
+                }, onSave: { dismiss() })
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Theme.raised)
+        .appSheet([.medium, .large])
         .tint(Theme.textPrimary)
     }
 

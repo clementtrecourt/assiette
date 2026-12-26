@@ -35,10 +35,10 @@ struct ScaleView: View {
             if let shown {
                 ToolCard {
                     VStack(spacing: 0) {
-                        ToolRow(label: CoachingFormat.capitalized(CoachingFormat.weekdayDay(shown.day)),
+                        InfoRow(label: CoachingFormat.capitalized(CoachingFormat.weekdayDay(shown.day)),
                                 value: "\(Formatters.number(shown.kg, maxFractionDigits: 2)) kg")
                         if let average = shown.average {
-                            ToolRow(label: "Moyenne 7 jours", value: "\(Formatters.number(average, maxFractionDigits: 2)) kg", color: Theme.weight)
+                            InfoRow(label: "Moyenne 7 jours", value: "\(Formatters.number(average, maxFractionDigits: 2)) kg", color: Theme.weight)
                         }
                     }
                 }

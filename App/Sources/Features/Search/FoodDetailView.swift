@@ -63,15 +63,19 @@ struct FoodDetailView: View {
                         .padding(.top, 16)
                 }
 
-                FoodDetailSectionTitle(title: referenceDescription)
+                Text(referenceDescription)
+                    .font(Theme.callout)
+                    .foregroundStyle(Theme.textSecondary)
                     .padding(.top, 14)
+                    .padding(.bottom, 8)
 
                 SearchMacroColumns(values: values, targets: profiles.first?.targets(on: context.day, overrides: overrides))
                     .padding(.vertical, 14)
                     .themedCard()
 
-                FoodDetailSectionTitle(title: "Valeurs nutritionnelles")
-                    .padding(.top, 18)
+                SectionTitle("Valeurs nutritionnelles")
+                    .padding(.top, 28)
+                    .padding(.bottom, 12)
 
                 NutritionTableView(values: values)
                     .padding(.horizontal, 14)
@@ -101,10 +105,10 @@ struct FoodDetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
                 .padding(.bottom, 10)
-                .background(Theme.background)
+                .background(Theme.raised)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            addButton
+            PinnedButton(title: "Ajouter au journal") { showAddSheet = true }
         }
         .slideCover(isPresented: $showAddSheet, onDismiss: {
             if didLog {
@@ -206,24 +210,8 @@ struct FoodDetailView: View {
         }
     }
 
-    /// "Par portion" / "Pour 100 g" segmented chips (white fill when selected, raised2 otherwise).
     private var basisPicker: some View {
-        HStack(spacing: 6) {
-            basisChip(.serving, title: "Par portion")
-            basisChip(.hundred, title: "Pour 100 \(item.unitSymbol)")
-            Spacer(minLength: 0)
-        }
-        .sensoryFeedback(.selection, trigger: basis)
-    }
-
-    private func basisChip(_ value: FoodDetailBasis, title: String) -> some View {
-        Button {
-            basis = value
-        } label: {
-            FoodDetailChip(title: title, isSelected: basis == value)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(basis == value ? AccessibilityTraits.isSelected : [])
+        ToolSegments(options: [(FoodDetailBasis.serving, "Par portion"), (.hundred, "Pour 100 \(item.unitSymbol)")], selection: $basis)
     }
 
     private var favoriteButton: some View {
@@ -234,28 +222,6 @@ struct FoodDetailView: View {
                 .foregroundStyle(isFavorite ? Theme.protein : Theme.textPrimary)
         }
         .accessibilityLabel(isFavorite ? "Retirer des favoris" : "Ajouter aux favoris")
-    }
-
-    private var addButton: some View {
-        Button {
-            showAddSheet = true
-        } label: {
-            Label("Ajouter au journal", systemImage: "plus")
-                .font(Theme.font(15, .bold, relativeTo: .headline))
-                .foregroundStyle(Theme.onAccent)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .background {
-            Theme.background.ignoresSafeArea(edges: .bottom)
-        }
-        .overlay(alignment: .top) { FoodDetailHairline() }
     }
 
     // MARK: Actions
@@ -290,47 +256,6 @@ private struct FoodDetailBadge: View {
             .overlay {
                 Capsule().strokeBorder(Theme.separatorStrong, lineWidth: Theme.hairline)
             }
-    }
-}
-
-/// Basis chip: white fill + near-black text when selected, raised2 otherwise.
-private struct FoodDetailChip: View {
-    let title: String
-    let isSelected: Bool
-
-    var body: some View {
-        Text(title)
-            .font(Theme.font(13, isSelected ? .bold : .medium, relativeTo: .subheadline))
-            .foregroundStyle(isSelected ? Theme.onAccent : Theme.textBody)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(isSelected ? Theme.accent : Theme.raised2,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-    }
-}
-
-/// Section title: Theme.label, uppercase, textTertiary.
-private struct FoodDetailSectionTitle: View {
-    let title: String
-
-    var body: some View {
-        Text(title.uppercased())
-            .font(Theme.label)
-            .tracking(0.6)
-            .foregroundStyle(Theme.textTertiary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 8)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Full-width hairline (Theme.separator).
-private struct FoodDetailHairline: View {
-    var body: some View {
-        Rectangle()
-            .fill(Theme.separator)
-            .frame(height: Theme.hairline)
     }
 }
 

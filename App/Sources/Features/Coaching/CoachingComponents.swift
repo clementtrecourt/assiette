@@ -166,23 +166,6 @@ enum CoachingFormat {
     }
 }
 
-/// Section title of the Programme list ("Historique des objectifs").
-struct CoachingSectionTitle: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(Theme.font(20, .semibold, relativeTo: .title3))
-            .foregroundStyle(Theme.textPrimary)
-            .textCase(nil)
-            .padding(.leading, -4)
-    }
-}
-
 /// Card title + small subtitle ("Programme coaché" / "depuis le 14 nov.").
 struct CoachingCardHeader: View {
     let title: String
@@ -203,10 +186,11 @@ struct CoachingCardHeader: View {
     }
 }
 
-/// Small outlined button label used at the bottom of the program cards ("↻ Nouveau").
+/// Grey capsule for the secondary actions of a card or a page ("↻ Nouveau").
 struct CoachingChipLabel: View {
     let title: String
     let systemImage: String
+    var fillsWidth = false
 
     var body: some View {
         // Reference: raised2 capsule, white 16 pt label, 40 pt high.
@@ -220,6 +204,7 @@ struct CoachingChipLabel: View {
         }
         .foregroundStyle(Theme.textPrimary)
         .padding(.horizontal, 14)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
         .frame(height: 40)
         .background(Theme.raised2, in: Capsule())
         .contentShape(Capsule())
@@ -247,100 +232,6 @@ struct CoachingDeltaPill: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-}
-
-/// Row of selectable chips (white fill + near-black text when selected).
-struct CoachingChoiceChips<Value: Hashable>: View {
-    let options: [Value]
-    @Binding var selection: Value
-    let label: (Value) -> String
-
-    init(options: [Value], selection: Binding<Value>, label: @escaping (Value) -> String) {
-        self.options = options
-        self._selection = selection
-        self.label = label
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = option == selection
-                Button {
-                    selection = option
-                } label: {
-                    Text(label(option))
-                        .font(Theme.font(13, isSelected ? .bold : .medium, relativeTo: .subheadline))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(isSelected ? Theme.onAccent : Theme.textBody)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(isSelected ? Theme.accent : Theme.raised2)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.borderless)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selection)
-    }
-}
-
-/// Numeric text field row bound to a `String` and to the screen's `FocusState`
-/// (so the screen can put the keyboard on it when it appears).
-struct CoachingNumberRow<Field: Hashable>: View {
-    let title: String
-    @Binding var text: String
-    let unit: String
-    let focus: FocusState<Field?>.Binding
-    let field: Field
-    let titleColor: Color
-    let placeholder: String
-    let onSubmit: () -> Void
-
-    init(_ title: String, text: Binding<String>, unit: String, focus: FocusState<Field?>.Binding,
-         field: Field, titleColor: Color = Theme.textBody, placeholder: String = "0",
-         onSubmit: @escaping () -> Void = {})
-    {
-        self.title = title
-        self._text = text
-        self.unit = unit
-        self.focus = focus
-        self.field = field
-        self.titleColor = titleColor
-        self.placeholder = placeholder
-        self.onSubmit = onSubmit
-    }
-
-    var body: some View {
-        LabeledContent {
-            HStack(spacing: 4) {
-                TextField(placeholder, text: $text)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused(focus, equals: field)
-                    .submitLabel(.done)
-                    .onSubmit(onSubmit)
-                    .font(Theme.font(15, .medium, relativeTo: .body))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(minWidth: 60, maxWidth: 130)
-                Text(unit)
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        } label: {
-            Text(title)
-                .font(Theme.body)
-                .foregroundStyle(titleColor)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { focus.wrappedValue = field }
     }
 }
 

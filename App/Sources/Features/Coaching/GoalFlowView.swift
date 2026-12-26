@@ -7,14 +7,15 @@ import SwiftUI
 struct GoalFlowView: View {
     let profile: UserProfile
     let isNew: Bool
-    var initialPage: Page = .intro
+    /// An edit goes straight to the settings; a new goal starts with the intro.
+    var initialPage: Page?
 
     enum Page: Int { case intro, type, target, summary, program }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
-    @State private var page: Page = .intro
+    @State private var page: Page?
     @State private var goal: WeightGoal?
     @State private var targetKg: Double = 70
     @State private var ratePercent: Double = 0.5
@@ -30,6 +31,7 @@ struct GoalFlowView: View {
     var body: some View {
         Group {
             switch page {
+            case nil: Color.clear
             case .intro: intro
             case .program: ProgramWizardView(profile: profile, entry: .new, skipIntro: true)
             default: stepScreen
@@ -49,78 +51,18 @@ struct GoalFlowView: View {
         let rate = profile.effectiveRatePercent
         ratePercent = rate > 0 ? rate : (profile.goal == .gain ? 0.15 : 0.5)
         targetKg = ((profile.targetWeightKg ?? currentKg) * 10).rounded() / 10
-        page = initialPage
+        page = initialPage ?? (isNew ? .intro : .target)
         if isNew && initialPage == .target && goal == nil { goal = profile.goal }
     }
 
     // MARK: Intro
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                GoalFlowIllustration(goal: isNew ? .lose : profile.goal)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 400)
-                    .ignoresSafeArea(edges: .top)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(width: 56, height: 56)
-                        .background(Theme.accent, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 16)
-                .padding(.top, 4)
-                .accessibilityLabel("Fermer")
-            }
-            Text(isNew ? "NOUVEL OBJECTIF" : "MODIFIER L’OBJECTIF")
-                .font(Theme.screenTitle(30))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 16)
-                .padding(.top, 30)
-                .padding(.bottom, 22)
-            VStack(alignment: .leading, spacing: 0) {
-                introStep(1, title: isNew ? "Définir l’objectif" : "Modifier l’objectif",
-                          detail: isNew ? "Choisissez le poids visé et le rythme d’évolution"
-                                        : "Modifiez le poids visé et le rythme d’évolution",
-                          active: true, isLast: false)
-                introStep(2, title: "Ajuster le programme", detail: nil, active: false, isLast: true)
-            }
-            .padding(.horizontal, 30)
-            Spacer(minLength: 0)
-            bottomButton(isNew ? "Définir un nouvel objectif" : "Modifier les paramètres", enabled: true) {
-                page = steps[0]
-            }
-        }
-    }
-
-    private func introStep(_ n: Int, title: String, detail: String?, active: Bool, isLast: Bool) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            VStack(spacing: 0) {
-                Text("\(n)")
-                    .font(Theme.font(18, .regular, relativeTo: .body))
-                    .foregroundStyle(active ? Theme.onAccent : Theme.textPrimary)
-                    .frame(width: 38, height: 38)
-                    .background(active ? Theme.accent : Theme.raised2, in: Circle())
-                if !isLast {
-                    Rectangle().fill(Theme.raised2).frame(width: 2, height: 36)
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(Theme.font(18, active ? .medium : .regular, relativeTo: .body))
-                    .foregroundStyle(active ? Theme.textPrimary : Theme.textSecondary)
-                if let detail {
-                    Text(detail)
-                        .font(Theme.font(16, .regular, relativeTo: .callout))
-                        .foregroundStyle(Theme.textBody)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 7)
+        FlowIntro(title: "Nouvel objectif",
+                  steps: [("Définir l’objectif", "Choisissez le poids visé et le rythme d’évolution"), ("Ajuster le programme", nil)],
+                  buttonTitle: "Définir un nouvel objectif",
+                  onClose: { dismiss() }, onStart: { page = steps[0] }) {
+            GoalFlowIllustration(goal: .lose)
         }
     }
 
@@ -144,24 +86,30 @@ struct GoalFlowView: View {
             }
             .scrollIndicators(.hidden)
             if page == .summary {
-                bottomButton("Terminer", enabled: true) { save() }
+                PinnedButton(title: "Terminer", background: Theme.raised, action: save)
             } else {
-                bottomButton("Suivant", enabled: page != .type || goal != nil) { next() }
+                PinnedButton(title: "Suivant", isEnabled: page != .type || goal != nil, background: Theme.raised, action: next)
             }
         }
     }
 
     private var progress: Double {
-        guard let index = steps.firstIndex(of: page) else { return 1 }
+        guard let index = page.flatMap({ steps.firstIndex(of: $0) }) else { return 1 }
         return Double(index + 1) / Double(steps.count)
     }
 
     private func back() {
-        if let index = steps.firstIndex(of: page), index > 0 { page = steps[index - 1] } else { page = .intro }
+        if let index = page.flatMap({ steps.firstIndex(of: $0) }), index > 0 {
+            page = steps[index - 1]
+        } else if isNew {
+            page = .intro
+        } else {
+            dismiss()
+        }
     }
 
     private func next() {
-        guard let index = steps.firstIndex(of: page), index + 1 < steps.count else { return }
+        guard let index = page.flatMap({ steps.firstIndex(of: $0) }), index + 1 < steps.count else { return }
         if page == .type {
             // Sensible defaults for the chosen direction.
             switch chosenGoal {
@@ -178,17 +126,9 @@ struct GoalFlowView: View {
         page = steps[index + 1]
     }
 
-    private func question(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.font(26, .bold, relativeTo: .title))
-            .foregroundStyle(Theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private var typeStep: some View {
         VStack(alignment: .leading, spacing: 26) {
-            question("Quel est votre objectif ?")
+            FlowQuestion("Quel est votre objectif ?")
             VStack(spacing: 14) {
                 ForEach([WeightGoal.lose, .maintain, .gain], id: \.self) { option in
                     ProgramWizardOptionCard(symbol: Self.symbol(option), title: Self.title(option), detail: nil,
@@ -221,7 +161,7 @@ struct GoalFlowView: View {
                                  background: GoalFlowColors.green)
                 GoalFlowStatCard(value: endDateText, label: endDateLabel, background: GoalFlowColors.header)
             }
-            question(chosenGoal == .maintain ? "Quel poids voulez-vous maintenir ?" : "Quel est votre poids cible ?")
+            FlowQuestion(chosenGoal == .maintain ? "Quel poids voulez-vous maintenir ?" : "Quel est votre poids cible ?")
                 .padding(.top, 40)
             Text("\(Formatters.number(targetKg, maxFractionDigits: 1)) kg")
                 .font(Theme.font(26, .bold, relativeTo: .title2))
@@ -234,7 +174,7 @@ struct GoalFlowView: View {
                 .padding(.horizontal, -16)
                 .padding(.top, 12)
             if chosenGoal != .maintain {
-                question("Quel rythme visez-vous ?")
+                FlowQuestion("Quel rythme visez-vous ?")
                     .padding(.top, 40)
                 GoalRateEditor(goal: chosenGoal, ratePercent: $ratePercent, weightKg: scaleKg)
                     .padding(.top, 26)
@@ -308,7 +248,7 @@ struct GoalFlowView: View {
         let goalChanged = isNew || g != profile.goal || oldTarget.map { abs($0 - targetKg) > 0.05 } ?? true
         let rateChanged = isNew || abs(profile.effectiveRatePercent - ratePercent) > 0.001
         return VStack(alignment: .leading, spacing: 20) {
-            question(isNew ? "Résumé de l’objectif" : "Modifications de votre objectif")
+            FlowQuestion(isNew ? "Résumé de l’objectif" : "Modifications de votre objectif")
                 .padding(.bottom, 6)
             GoalFlowSummaryCard(
                 title: g.label, value: "\(Formatters.number(currentKg, maxFractionDigits: 1)) kg  »  \(Formatters.number(targetKg, maxFractionDigits: 1)) kg",
@@ -357,25 +297,6 @@ struct GoalFlowView: View {
         savedTick += 1
         page = .program
     }
-
-    // MARK: Bottom button
-
-    private func bottomButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.font(18, .medium, relativeTo: .body))
-                .foregroundStyle(enabled ? Theme.onAccent : Theme.textTertiary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 56)
-                .background(enabled ? Theme.accent : Theme.raised2.opacity(0.6),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-    }
 }
 
 enum GoalFlowColors {
@@ -384,7 +305,98 @@ enum GoalFlowColors {
     static let band = Theme.hex(0x2C4035)
 }
 
-/// Back chevron, centered title, 4 pt progress bar (shared look with the program wizard).
+/// First page of a flow: illustration, screen title, numbered steps, start button.
+struct FlowIntro<Artwork: View>: View {
+    let title: String
+    /// The first step is the one about to start.
+    let steps: [(title: String, detail: String?)]
+    let buttonTitle: String
+    let onClose: () -> Void
+    let onStart: () -> Void
+    @ViewBuilder let artwork: Artwork
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                artwork
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 400)
+                    .clipped()
+                    .ignoresSafeArea(edges: .top)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(width: 56, height: 56)
+                        .background(Theme.accent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 16)
+                .padding(.top, 4)
+                .accessibilityLabel("Fermer")
+            }
+            Text(title.uppercased())
+                .font(Theme.screenTitle(30))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 16)
+                .padding(.top, 30)
+                .padding(.bottom, 22)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(steps.indices, id: \.self) { step($0) }
+            }
+            .padding(.horizontal, 30)
+            Spacer(minLength: 0)
+            PinnedButton(title: buttonTitle, background: Theme.raised, action: onStart)
+        }
+        .background(Theme.raised.ignoresSafeArea())
+    }
+
+    private func step(_ index: Int) -> some View {
+        let isActive = index == 0
+        return HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 0) {
+                Text("\(index + 1)")
+                    .font(Theme.font(18, .regular, relativeTo: .body))
+                    .foregroundStyle(isActive ? Theme.onAccent : Theme.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(isActive ? Theme.accent : Theme.raised2, in: Circle())
+                if index < steps.count - 1 {
+                    Rectangle().fill(Theme.raised2).frame(width: 2, height: 36)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(steps[index].title)
+                    .font(Theme.font(18, isActive ? .medium : .regular, relativeTo: .body))
+                    .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
+                if let detail = steps[index].detail {
+                    Text(detail)
+                        .font(Theme.font(16, .regular, relativeTo: .callout))
+                        .foregroundStyle(Theme.textBody)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.top, 7)
+        }
+    }
+}
+
+/// Question at the top of a flow page.
+struct FlowQuestion: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(Theme.font(26, .bold, relativeTo: .title))
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Back chevron, centered title, 4 pt progress bar: header of every multi-step flow.
 struct GoalFlowHeader: View {
     let title: String
     let progress: Double
@@ -394,14 +406,15 @@ struct GoalFlowHeader: View {
         VStack(spacing: 14) {
             ZStack {
                 Text(title)
-                    .font(Theme.font(20, .regular, relativeTo: .title3))
+                    .font(Theme.font(18, .regular, relativeTo: .headline))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .padding(.horizontal, 48)
                 HStack {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

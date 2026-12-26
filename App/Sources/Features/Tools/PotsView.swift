@@ -33,7 +33,7 @@ struct PotsView: View {
                 }
             }
         } footer: {
-            ToolButton(title: "Nouvelle marmite") { isCreating = true }
+            PinnedButton(title: "Nouvelle marmite") { isCreating = true }
         }
         .slideCover(isPresented: $isCreating) { PotEditor() }
     }
@@ -79,10 +79,10 @@ private struct PotCard: View {
                         try? modelContext.save()
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                     }
-                    .buttonStyle(ProfilePrimaryButtonStyle())
+                    .buttonStyle(AppButtonStyle())
                     .disabled(grams < 1)
                 } else {
-                    Button("Marmite vide, la ranger", action: onFinish).buttonStyle(ProfilePrimaryButtonStyle())
+                    Button("Marmite vide, la ranger", action: onFinish).buttonStyle(AppButtonStyle())
                 }
             }
             .monospacedDigit()
@@ -132,7 +132,7 @@ private struct PotEditor: View {
                     ForEach($ingredients) { $ingredient in
                         HStack(spacing: 10) {
                             FoodIconView(item: ingredient.item, size: 30)
-                            ToolNumberField(label: ingredient.item.name, unit: "g", text: $ingredient.grams)
+                            FieldRow(ingredient.item.name, unit: "g") { TextField("0", text: $ingredient.grams).keyboardType(.decimalPad) }
                                 .focused($focused, equals: ingredient.id)
                                 .lineLimit(1)
                         }
@@ -147,7 +147,7 @@ private struct PotEditor: View {
             ToolCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("2. La casserole pleine, une fois cuite").font(Theme.headline)
-                    ToolNumberField(label: "Sur la balance", unit: "g", text: $fullWeight)
+                    FieldRow("Sur la balance", unit: "g") { TextField("0", text: $fullWeight).keyboardType(.decimalPad) }
                     HStack {
                         Text("Casserole")
                         Spacer()
@@ -166,8 +166,8 @@ private struct PotEditor: View {
                         }
                     }
                     if let cooked {
-                        ToolRow(label: "Contenu cuit", value: CoachingFormat.grams(cooked))
-                        ToolRow(label: "Soit", value: "\(Formatters.kcal(total.calories * 100 / cooked)) / 100 g")
+                        InfoRow(label: "Contenu cuit", value: CoachingFormat.grams(cooked))
+                        InfoRow(label: "Soit", value: "\(Formatters.kcal(total.calories * 100 / cooked)) / 100 g")
                     }
                 }
             }
@@ -175,7 +175,7 @@ private struct PotEditor: View {
                 TextField("Nom (facultatif)", text: $name).submitLabel(.done)
             }
         } footer: {
-            ToolButton(title: "Enregistrer la marmite", isEnabled: isValid, action: save)
+            PinnedButton(title: "Enregistrer la marmite", isEnabled: isValid, action: save)
         }
         .sheet(isPresented: $isPicking) {
             ToolFoodPicker { item in

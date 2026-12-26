@@ -17,6 +17,7 @@ private enum CustomFoodField: Hashable {
 struct CustomFoodEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.slideCover) private var slideCover
 
     private let food: CustomFood?
     /// Values not editable here (e.g. vitamins from Open Food Facts) are preserved.
@@ -36,7 +37,7 @@ struct CustomFoodEditor: View {
     @State private var showValidation = false
     @FocusState private var focused: CustomFoodField?
 
-    private static let mainKeys: [NutrientKey] = [.calories, .protein, .carbohydrates, .totalFat]
+    private static let mainKeys: [NutrientKey] = [.calories] + Theme.macroOrder
     private static let extraKeys: [NutrientKey] = [
         .dietaryFiber, .totalSugars, .addedSugars, .saturatedFats, .monounsaturatedFats,
         .polyunsaturatedFats, .transFats, .cholesterol, .potassium, .calcium, .iron,
@@ -134,50 +135,32 @@ struct CustomFoodEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                identitySection
-                    .customFoodsRow()
-                servingSection
-                    .customFoodsRow()
-                nutritionSection
-                    .customFoodsRow()
-                extrasSection
-                    .customFoodsRow()
-                previewSection
-                    .customFoodsRow()
-                if isEditing {
-                    Section {
-                        Button(role: .destructive) {
-                            showDeleteConfirm = true
-                        } label: {
-                            Label("Supprimer l'aliment", systemImage: "trash")
-                                .font(Theme.headline)
+                Group {
+                    identitySection
+                    nutritionSection
+                    servingSection
+                    extrasSection
+                    previewSection
+                    if isEditing {
+                        Section {
+                            Button("Supprimer l'aliment", role: .destructive) { showDeleteConfirm = true }
                                 .foregroundStyle(Theme.overTarget)
-                                .frame(maxWidth: .infinity)
                         }
                     }
-                    .customFoodsRow()
                 }
+                .formRow()
             }
-            .themedBackground()
-            .tint(Theme.textPrimary)
-            .font(Theme.body)
+            .appForm()
             .navigationTitle(isEditing ? "Modifier l'aliment" : "Nouvel aliment")
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enregistrer") { save() }
-                        .font(Theme.headline)
-                        .disabled(trimmedName.isEmpty)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("OK") { focused = nil }
-                }
+                EditorToolbar(canSave: !trimmedName.isEmpty, onCancel: { dismiss() }, onSave: save)
+                KeyboardToolbar(onNext: next) { focused = nil }
+            }
+            .task {
+                // Keyboard first: a new food starts with its name.
+                guard !isEditing, name.isEmpty else { return }
+                await SlideCoverMotion.untilSettled(slideCover)
+                focused = .name
             }
             .onChange(of: basis) { oldValue, newValue in
                 convertTexts(from: oldValue, to: newValue)
@@ -193,140 +176,96 @@ struct CustomFoodEditor: View {
 
     // MARK: - Sections
 
-    private var identitySection: some View {
-        Section {
-            VStack(spacing: 8) {
-                TextField("Nom (obligatoire)", text: $name)
-                    .focused($focused, equals: .name)
-                    .textInputAutocapitalization(.sentences)
-                    .submitLabel(.next)
-                    .onSubmit { focused = .brand }
-                    .customFoodsInputField(minHeight: 40)
-                TextField("Marque (facultatif)", text: $brand)
-                    .focused($focused, equals: .brand)
-                    .textInputAutocapitalization(.words)
-                    .customFoodsInputField(minHeight: 40)
-                barcodeField
-            }
-            .padding(.vertical, 4)
-            Toggle(isOn: $isLiquid) {
-                Label {
-                    Text("Liquide (valeurs en ml)")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textBody)
-                } icon: {
-                    Image(systemName: "drop")
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .tint(Theme.textSecondary)
-        } header: {
-            CustomFoodsSectionHeader("Aliment")
-        } footer: {
-            if showValidation && trimmedName.isEmpty {
-                CustomFoodsFooterText("Le nom est obligatoire.", color: Theme.overTarget)
-            }
-        }
+    /// Field after the focused one, in reading order: a number pad has no return key.
+    private var next: (() -> Void)? {
+        let order: [CustomFoodField] = [.name, .brand, .barcode] + Self.mainKeys.map(CustomFoodField.nutrient)
+            + [.servingLabel, .servingGrams] + (showExtras ? Self.extraKeys.map(CustomFoodField.nutrient) + [.salt] : [])
+        guard let focused, let index = order.firstIndex(of: focused), index + 1 < order.count else { return nil }
+        return { self.focused = order[index + 1] }
     }
 
-    private var barcodeField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "barcode")
-                .foregroundStyle(Theme.textTertiary)
+    private var identitySection: some View {
+        Section {
+            TextField("Nom (obligatoire)", text: $name)
+                .focused($focused, equals: .name)
+                .textInputAutocapitalization(.sentences)
+                .submitLabel(.next)
+                .onSubmit { focused = .brand }
+            TextField("Marque (facultatif)", text: $brand)
+                .focused($focused, equals: .brand)
+                .textInputAutocapitalization(.words)
+                .submitLabel(.next)
+                .onSubmit { focused = .nutrient(.calories) }
             TextField("Code-barres (facultatif)", text: $barcode)
                 .focused($focused, equals: .barcode)
                 .keyboardType(.numberPad)
                 .monospacedDigit()
+            Toggle("Liquide (valeurs en ml)", isOn: $isLiquid)
+        } header: {
+            FormHeader("Aliment")
+        } footer: {
+            if showValidation && trimmedName.isEmpty {
+                FormFooter("Le nom est obligatoire.", color: Theme.overTarget)
+            }
         }
-        .customFoodsInputField(minHeight: 40)
     }
 
     private var servingSection: some View {
         Section {
             TextField("Libellé (ex. 1 pot, 1 tranche)", text: $servingLabel)
                 .focused($focused, equals: .servingLabel)
-                .customFoodsInputField(minHeight: 40)
-                .padding(.vertical, 4)
-            HStack(spacing: 8) {
-                Text("Quantité")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textBody)
-                Spacer()
+                .submitLabel(.next)
+                .onSubmit { focused = .servingGrams }
+            FieldRow("Quantité", unit: unit, unitWidth: 34) {
                 TextField("—", text: $servingGramsText)
                     .focused($focused, equals: .servingGrams)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .customFoodsInputField()
-                    .frame(maxWidth: 110)
-                Text(unit)
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textTertiary)
-                    .frame(width: 32, alignment: .leading)
             }
         } header: {
-            CustomFoodsSectionHeader("Portion")
+            FormHeader("Portion")
         } footer: {
-            CustomFoodsFooterText("Facultatif. Permet d'ajouter l'aliment au journal en nombre de portions.")
+            FormFooter("Facultatif. Permet d'ajouter l'aliment au journal en nombre de portions.")
         }
     }
 
     private var nutritionSection: some View {
         Section {
-            basisChips
-
-            ForEach(CustomFoodEditor.mainKeys, id: \.self) { key in
+            ToolSegments(options: [(CustomFoodBasis.per100, "Pour 100 \(unit)"), (.perServing, "Par portion")], selection: $basis)
+                .listRowSeparator(.hidden)
+            ForEach(Self.mainKeys, id: \.self) { key in
                 nutrientRow(key, color: Theme.color(for: key))
             }
         } header: {
-            CustomFoodsSectionHeader("Valeurs nutritionnelles")
+            FormHeader("Valeurs nutritionnelles")
         } footer: {
             if basisNeedsServing {
-                CustomFoodsFooterText("Indiquez la quantité d'une portion pour saisir les valeurs par portion.", color: Theme.overTarget)
+                FormFooter("Indiquez la quantité d'une portion pour saisir les valeurs par portion.", color: Theme.overTarget)
             } else if showValidation && caloriesValue == nil {
-                CustomFoodsFooterText("Les calories sont obligatoires.", color: Theme.overTarget)
+                FormFooter("Les calories sont obligatoires.", color: Theme.overTarget)
             } else if basis == .perServing, let servingGrams {
-                CustomFoodsFooterText("Valeurs pour une portion de \(Formatters.number(servingGrams)) \(unit), converties automatiquement pour 100 \(unit).")
+                FormFooter("Valeurs pour une portion de \(Formatters.number(servingGrams)) \(unit), converties automatiquement pour 100 \(unit).")
             } else {
-                CustomFoodsFooterText("Calories obligatoires. Laissez vide une valeur inconnue.")
+                FormFooter("Calories obligatoires. Laissez vide une valeur inconnue.")
             }
         }
-    }
-
-    private var basisChips: some View {
-        HStack(spacing: 6) {
-            CustomFoodsChip(title: "Pour 100 \(unit)", isSelected: basis == .per100) {
-                basis = .per100
-            }
-            CustomFoodsChip(title: "Par portion", isSelected: basis == .perServing) {
-                basis = .perServing
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 2)
     }
 
     private var extrasSection: some View {
         Section {
-            DisclosureGroup(isExpanded: $showExtras) {
-                ForEach(CustomFoodEditor.extraKeys, id: \.self) { key in
-                    nutrientRow(key, color: key == .dietaryFiber ? Theme.fiber : nil)
+            DisclosureGroup("Plus de nutriments", isExpanded: $showExtras) {
+                ForEach(Self.extraKeys, id: \.self) { key in
+                    nutrientRow(key, color: key == .dietaryFiber ? Theme.fiber : Theme.textQuaternary)
                 }
-                saltRow
-            } label: {
-                Label {
-                    Text("Plus de nutriments")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textPrimary)
-                } icon: {
-                    Image(systemName: "list.bullet.rectangle")
-                        .foregroundStyle(Theme.textTertiary)
+                FieldRow("Sel", unit: "g", unitWidth: 34, dot: Theme.textQuaternary) {
+                    TextField("—", text: $saltText)
+                        .focused($focused, equals: .salt)
+                        .keyboardType(.decimalPad)
                 }
             }
             .tint(Theme.textTertiary)
         } footer: {
             if showExtras {
-                CustomFoodsFooterText("Le sel est converti en sodium (1 g de sel = 400 mg de sodium).")
+                FormFooter("Le sel est converti en sodium (1 g de sel = 400 mg de sodium).")
             }
         }
     }
@@ -346,72 +285,28 @@ struct CustomFoodEditor: View {
                         .foregroundStyle(Theme.fat)
                 }
             } header: {
-                CustomFoodsSectionHeader("Aperçu")
+                FormHeader("Aperçu")
             }
         }
     }
 
     // MARK: - Rows
 
-    /// Caption line + 4-column summary, edge to edge between hairlines.
     private func summaryBlock(_ title: String, values: NutrientValues) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(Theme.caption)
-                .foregroundStyle(Theme.textTertiary)
+                .font(Theme.callout)
+                .foregroundStyle(Theme.textSecondary)
             CustomFoodsMacroSummary(values: values)
-                .padding(.horizontal, -8)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
-    private func nutrientRow(_ key: NutrientKey, color: Color?) -> some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(color ?? Theme.textQuaternary)
-                .frame(width: color == nil ? 4 : 7, height: color == nil ? 4 : 7)
-                .frame(width: 8)
-            Text(key.label)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textBody)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 8)
+    private func nutrientRow(_ key: NutrientKey, color: Color) -> some View {
+        FieldRow(key.label, unit: key.unit, unitWidth: 34, dot: color) {
             TextField("—", text: textBinding(for: key))
                 .focused($focused, equals: .nutrient(key))
                 .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .customFoodsInputField(minHeight: 34)
-                .frame(maxWidth: 100)
-            Text(key.unit)
-                .font(Theme.callout)
-                .foregroundStyle(Theme.textTertiary)
-                .frame(width: 34, alignment: .leading)
-        }
-    }
-
-    private var saltRow: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Theme.textQuaternary)
-                .frame(width: 4, height: 4)
-                .frame(width: 8)
-            Text("Sel")
-                .font(Theme.body)
-                .foregroundStyle(Theme.textBody)
-            Spacer(minLength: 8)
-            TextField("—", text: $saltText)
-                .focused($focused, equals: .salt)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .customFoodsInputField(minHeight: 34)
-                .frame(maxWidth: 100)
-            Text("g")
-                .font(Theme.callout)
-                .foregroundStyle(Theme.textTertiary)
-                .frame(width: 34, alignment: .leading)
         }
     }
 

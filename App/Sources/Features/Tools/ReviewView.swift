@@ -99,13 +99,13 @@ struct ReviewView: View {
     private func nutrition(_ week: Week, _ profile: UserProfile) -> some View {
         ToolCard {
             VStack(spacing: 0) {
-                ToolRow(label: "Calories par jour", value: "\(Formatters.number(week.averageEaten, maxFractionDigits: 0)) / \(Formatters.number(week.averageTarget, maxFractionDigits: 0))")
+                InfoRow(label: "Calories par jour", value: "\(Formatters.number(week.averageEaten, maxFractionDigits: 0)) / \(Formatters.number(week.averageTarget, maxFractionDigits: 0))")
                 ForEach(week.peaks) { day in
-                    ToolRow(label: "Dont \(CoachingFormat.weekdayDay(day.date))", value: Formatters.kcal(day.eaten), color: Theme.fat)
+                    InfoRow(label: "Dont \(CoachingFormat.weekdayDay(day.date))", value: Formatters.kcal(day.eaten), color: Theme.fat)
                 }
-                ToolRow(label: "Protéines au rendez-vous", value: "\(week.proteinDays) jours sur \(week.logged.filter { !$0.isSpecial }.count)")
+                InfoRow(label: "Protéines au rendez-vous", value: "\(week.proteinDays) jours sur \(week.logged.filter { !$0.isSpecial }.count)")
                 if let weight = week.weight {
-                    ToolRow(label: "Poids, moyenne 7 jours",
+                    InfoRow(label: "Poids, moyenne 7 jours",
                             value: "\(Formatters.number(weight, maxFractionDigits: 2)) kg" + (week.weightChange.map { " (\(CoachingFormat.signed($0, digits: 2)))" } ?? ""))
                 }
             }
@@ -119,10 +119,10 @@ struct ReviewView: View {
             let previous = weeks.first { $0.monday == EngineDayKey.string(week.monday.adding(days: -7)) }
             ToolCard {
                 VStack(spacing: 0) {
-                    ToolRow(label: "Séances", value: "\(current.sessions)")
+                    InfoRow(label: "Séances", value: "\(current.sessions)")
                     if let previous, previous.volume > 0, current.volume > 0 {
                         let change = (current.volume / previous.volume - 1) * 100
-                        ToolRow(label: "Volume soulevé", value: "\(CoachingFormat.signed(change)) %", color: change >= 0 ? Theme.good : Theme.textPrimary)
+                        InfoRow(label: "Volume soulevé", value: "\(CoachingFormat.signed(change)) %", color: change >= 0 ? Theme.good : Theme.textPrimary)
                     }
                 }
             }
@@ -144,7 +144,7 @@ struct ReviewView: View {
         ].compactMap { $0 }
         if !rows.isEmpty {
             ToolCard {
-                VStack(spacing: 0) { ForEach(rows, id: \.0) { ToolRow(label: $0.0, value: $0.1) } }
+                VStack(spacing: 0) { ForEach(rows, id: \.0) { InfoRow(label: $0.0, value: $0.1) } }
             }
         }
     }
@@ -180,7 +180,7 @@ struct ReviewView: View {
     private func change(_ delta: Int, _ week: Week, _ profile: UserProfile, reason: String) -> some View {
         ToolVerdict(title: "\(CoachingFormat.signed(Double(delta))) kcal tous les jours", detail: "\(reason) Le changement porte sur les glucides. Rien ne change sans votre accord.", color: Theme.fat)
         Button(isApplied ? "Objectifs modifiés" : "Appliquer \(CoachingFormat.signed(Double(delta))) kcal") { apply(delta, profile) }
-            .buttonStyle(ProfilePrimaryButtonStyle())
+            .buttonStyle(AppButtonStyle())
             .disabled(isApplied)
     }
 

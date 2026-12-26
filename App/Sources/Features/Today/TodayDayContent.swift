@@ -233,7 +233,8 @@ struct TodayDayContent: View {
             toastView
         }
         .navigationDestination(isPresented: $showNutrients) {
-            TodayNutrientsView(day: day, totals: totals, targets: targets, entryCount: entries.count)
+            DashboardNutrientsView(totals: totals, targets: DashboardTargets(profile: profiles.first, day: day, overrides: overrides),
+                                   entryCount: entries.count, day: day)
         }
         .slideCover(item: $sheet) { destination in
             sheetContent(destination)
@@ -567,7 +568,7 @@ struct TodayDayContent: View {
         Button {
             showMore = true
         } label: {
-            TodayRoundIcon(systemName: "ellipsis")
+            RoundIcon(systemName: "ellipsis")
                 .rotationEffect(.degrees(90))
         }
         .buttonStyle(.plain)
