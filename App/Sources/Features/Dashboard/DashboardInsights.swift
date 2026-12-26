@@ -185,7 +185,8 @@ struct InsightChange: Identifiable {
     /// Changes of a daily series (oldest first, last = today) over 3 … 90 days.
     static func table(_ values: [Double]) -> [InsightChange] {
         windows.compactMap { days in
-            guard values.count > 1 else { return nil }
+            // A window longer than the history would show the change over another length than its name.
+            guard values.count > 1, values.count > days || days == windows[0] else { return nil }
             let slice = Array(values.suffix(days + 1))
             guard let first = slice.first, let last = slice.last else { return nil }
             return InsightChange(days: days, delta: last - first, series: slice)

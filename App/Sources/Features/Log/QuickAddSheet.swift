@@ -266,6 +266,7 @@ struct QuickAddSheet: View {
     /// Field after the focused one while the macros are being typed.
     private var nextField: QuickAddField? {
         switch focus {
+        case .calories: carbsText.isEmpty ? .carbs : nil
         case .carbs: .protein
         case .protein: .fat
         default: nil

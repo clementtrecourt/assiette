@@ -464,7 +464,8 @@ struct DashboardEnergyBalanceDetail: View {
         }
         let complete = shown.filter { !$0.isPartial && $0.intake != nil }
         let average = complete.map(difference).mean
-        let rows = InsightChange.windows.map { days in
+        // As in the change tables: no row named after a longer period than the history.
+        let rows = InsightChange.windows.filter { $0 <= all.count || $0 == InsightChange.windows[0] }.map { days in
             InsightBalanceRows.Row(days: days, value: DashboardInsights.average(all, lastDays: days, today: today, value: difference))
         }
         let color = againstTargets ? Theme.targetLine : Theme.expenditure

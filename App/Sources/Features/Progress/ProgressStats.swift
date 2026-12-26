@@ -56,15 +56,16 @@ enum ProgressStats {
             .sorted { $0.date < $1.date }
     }
 
-    /// Signed kg string: "+1,2 kg", "−0,8 kg", "0 kg".
+    /// Signed kg string: "+1,25 kg", "−0,8 kg", "0 kg".
     static func signedKg(_ delta: Double) -> String {
-        let rounded = (delta * 10).rounded() / 10
+        let rounded = (delta * 100).rounded() / 100
         let sign = rounded > 0 ? "+" : (rounded < 0 ? "−" : "")
-        return "\(sign)\(Formatters.number(abs(rounded), maxFractionDigits: 1)) kg"
+        return "\(sign)\(Formatters.number(abs(rounded), maxFractionDigits: 2)) kg"
     }
 
+    /// Two decimals, as typed on the weigh-in keypad.
     static func kg(_ value: Double) -> String {
-        "\(Formatters.number(value, maxFractionDigits: 1)) kg"
+        "\(Formatters.number(value, maxFractionDigits: 2)) kg"
     }
 }
 

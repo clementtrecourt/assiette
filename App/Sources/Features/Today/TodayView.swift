@@ -19,16 +19,14 @@ struct TodayView: View {
     }
 }
 
-/// "Journal" title + small date line (tap → date picker), "Aujourd'hui" shortcut when another
-/// day is shown, round day chevrons, calendar button and a trailing accessory (the "…" menu).
+/// The day as a title (tap → date picker), "Aujourd'hui" shortcut when another day is shown, round
+/// day chevrons, calendar button and a trailing accessory (the "…" menu).
 struct TodayTitleBar<Accessory: View>: View {
     let day: Date
     let onShiftDay: (Int) -> Void
     let onPickDate: () -> Void
     let onToday: () -> Void
     let accessory: Accessory
-
-    @AppStorage("today.headerShowsConsumed") private var showsConsumed = false
 
     init(day: Date,
          onShiftDay: @escaping (Int) -> Void,
@@ -49,13 +47,14 @@ struct TodayTitleBar<Accessory: View>: View {
             titleButton
                 .layoutPriority(1)
             Spacer(minLength: 4)
-            if !isToday {
-                todayButton
-            }
-            roundButton("calendar", label: "Choisir une date", action: onPickDate)
-            roundButton("slider.horizontal.3",
-                        label: showsConsumed ? "Afficher le restant" : "Afficher le consommé") {
-                withAnimation(.quick) { showsConsumed.toggle() }
+            // From yesterday, the arrow is already one tap away from today.
+            if !isToday, !Calendar.current.isDateInYesterday(day) { todayButton }
+            roundButton("chevron.left", label: "Jour précédent") { onShiftDay(-1) }
+            if isToday {
+                roundButton("calendar", label: "Choisir une date", action: onPickDate)
+            } else {
+                // The title opens the calendar too.
+                roundButton("chevron.right", label: "Jour suivant") { onShiftDay(1) }
             }
             accessory
         }
@@ -66,20 +65,12 @@ struct TodayTitleBar<Accessory: View>: View {
 
     private var titleButton: some View {
         Button(action: onPickDate) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isToday ? "AUJOURD’HUI" : "JOURNAL")
-                    .font(Theme.screenTitle())
-                    .tracking(Theme.screenTitleTracking)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if !isToday {
-                    Text(TodayDayFormat.dateLine(for: day))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
+            Text(TodayDayFormat.screenTitle(for: day))
+                .font(Theme.screenTitle())
+                .tracking(Theme.screenTitleTracking)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -163,6 +154,15 @@ enum TodayDayFormat {
     /// "Aujourd'hui", "Hier", "Demain" or "Lundi 19 novembre".
     static func title(for day: Date) -> String {
         capitalizedFirst(Formatters.dayTitle(day))
+    }
+
+    /// "AUJOURD’HUI", "HIER", "LUN. 21 DÉC.".
+    static func screenTitle(for day: Date) -> String {
+        let cal = Calendar.current
+        let title = cal.isDateInToday(day) || cal.isDateInYesterday(day) || cal.isDateInTomorrow(day)
+            ? Formatters.dayTitle(day).replacingOccurrences(of: "'", with: "’")
+            : day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Formatters.locale))
+        return title.uppercased(with: Formatters.locale)
     }
 
     /// Full date under relative titles ("Mercredi 19 novembre"), year for other years.

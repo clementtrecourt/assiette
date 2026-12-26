@@ -12,7 +12,7 @@ struct ProgressAddWeightSheet: View {
     @FocusState private var fieldFocused: Bool
 
     init(initialKg: Double?) {
-        _text = State(initialValue: initialKg.map { Formatters.number($0, maxFractionDigits: 1) } ?? "")
+        _text = State(initialValue: initialKg.map { Formatters.number($0, maxFractionDigits: 2) } ?? "")
     }
 
     private var parsedKg: Double? { ProgressWeightSync.parseKg(text) }

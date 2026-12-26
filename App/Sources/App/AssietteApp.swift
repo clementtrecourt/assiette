@@ -217,6 +217,11 @@ struct RootView: View {
             guard phase == .active, !DemoSupport.isDemo else { return }
             Task { await updates.checkIfStale() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            // A number field is entered to change the number: what is typed replaces it.
+            guard let field = note.object as? UITextField, [.decimalPad, .numberPad].contains(field.keyboardType) else { return }
+            DispatchQueue.main.async { field.selectAll(nil) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             appState.rollOver()
         }

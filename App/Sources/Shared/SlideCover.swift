@@ -101,6 +101,8 @@ private struct SlideCoverHost<Content: View>: View {
                     .toggleStyle(AppToggleStyle())
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .background(Theme.background.ignoresSafeArea())
+                    // A second tap on "Ajouter" while the page leaves would log the food twice.
+                    .allowsHitTesting(state.isVisible)
                     .offset(x: state.isVisible ? 0 : proxy.size.width + proxy.safeAreaInsets.trailing)
             }
         }

@@ -123,10 +123,10 @@ final class JournalRobot: RobotCase {
 
     func testAddingFromAccueilGoesToTodayWhateverTheJournalShows() {
         tab("Journal")
-        tap("Choisir une date")
-        see(app.datePickers.firstMatch, "the calendar")
-        tap("OK")
-        app.swipeRight()
+        tap("Jour précédent")
+        see(element(startingWith: "Journal, Hier"), "yesterday's title")
+        tap("Jour précédent")
+        see(app.buttons["Aujourd'hui"], "the way back to today")
         tab("Accueil")
         openSearch("tofu")
         let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Noter '")).firstMatch
@@ -135,7 +135,8 @@ final class JournalRobot: RobotCase {
         tap(add)
         tap("Terminé")
         tab("Journal")
-        if app.buttons["Aujourd'hui"].exists { tap("Aujourd'hui") }
+        XCTAssertFalse(element(startingWith: "\(name), ").exists, "logged on the day that was on screen in the journal")
+        tap("Aujourd'hui")
         scrollTo(element(startingWith: "\(name), "), "\(name) today")
     }
 
@@ -179,6 +180,31 @@ final class JournalRobot: RobotCase {
         see(all("label BEGINSWITH 'Banane, ' AND label ENDSWITH %@", ", noté").firstMatch, "the tile marked as logged")
         tap("Annuler")
         gone(all("label BEGINSWITH 'Banane, ' AND label ENDSWITH %@", ", noté").firstMatch, "the mark")
+    }
+
+    /// The page takes a moment to leave: the second tap must not log a second time.
+    func testDoubleTapLogsOnce() {
+        openSearch("tofu")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'tofu' AND NOT label BEGINSWITH 'Noter '")).firstMatch, "first result")
+        let add = app.buttons["Ajouter"]
+        see(add, "Ajouter")
+        add.doubleTap()
+        tab("Journal")
+        let logged = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Changer la quantité de' AND label CONTAINS[c] 'tofu'"))
+        scrollTo(logged.firstMatch, "the food")
+        XCTAssertEqual(logged.count, 1)
+    }
+
+    func testQuantityChangedInTheJournalCanBeTakenBack() {
+        tab("Journal")
+        let banana = element(startingWith: "Changer la quantité de Banane")
+        for _ in 0..<8 where !banana.exists || !banana.isHittable { app.swipeDown() }
+        let before = banana.label
+        tap(banana, "banana's quantity")
+        key("90")
+        tap("OK")
+        tap("Annuler")
+        see(element(before), "the first quantity")
     }
 
     func testWaterCanBeTakenBack() {
@@ -240,7 +266,8 @@ final class LibraryRobot: RobotCase {
         tap(element(startingWith: "Robot"), "Robot")
         let field = app.textFields["Calories"]
         tap(field, "Calories")
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "400")
+        field.typeText("400")
+        XCTAssertEqual(field.value as? String, "400", "typing replaces the number already there")
         tap("Enregistrer")
         tab("Accueil")
         tap("Rechercher un aliment")
@@ -280,18 +307,19 @@ final class LibraryRobot: RobotCase {
         let field = app.textFields["Poids"]
         see(field, "the weight")
         tap(field, "the weight")
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "77,7")
+        field.typeText("77,75")
+        XCTAssertEqual(field.value as? String, "77,75", "typing replaces the number already there")
         tap("Enregistrer")
         gone(field, "the sheet")
         let weights = element(startingWith: "Pesées, 7 dernières")
         scrollTo(weights, "the weigh-ins card")
         tap(weights)
-        see(element(containing: "77,7"), "77,7 kg")
-        element(containing: "77,7").swipeLeft(velocity: .slow)
+        see(element(containing: "77,75"), "77,75 kg")
+        element(containing: "77,75").swipeLeft(velocity: .slow)
         if app.buttons["Supprimer"].waitForExistence(timeout: 2) { tap("Supprimer") } else if app.buttons["Delete"].exists { tap("Delete") }
-        gone(element(containing: "77,7"), "77,7 kg")
+        gone(element(containing: "77,75"), "77,75 kg")
         tap("Annuler")
-        see(element(containing: "77,7"), "77,7 kg back")
+        see(element(containing: "77,75"), "77,75 kg back")
     }
 
     func testSettingsStayAsLeft() {

@@ -472,7 +472,7 @@ struct TodayDayContent: View {
         .overlay(alignment: .trailing) {
             TodayEntryControls(entry: entry, isEditing: appState.keypad?.id == Self.keypadID(entry),
                                onQuantity: { editQuantity(entry) },
-                               onSlide: { QuickLog.setGrams($0, of: entry.id, in: modelContext) },
+                               onSlide: { slideQuantity(entry, to: $0) },
                                left: targets.calories - NutrientValues.sum(entries.map(\.nutrients)).calories,
                                onDrag: { dragged(entry, to: $0) })
         }
@@ -681,10 +681,28 @@ struct TodayDayContent: View {
     private func editQuantity(_ entry: JournalEntry) {
         let before = entry.grams, id = entry.id, context = modelContext
         appState.undo = nil
-        appState.openKeypad(.grams(id: Self.keypadID(entry), name: entry.name, unit: entry.isLiquid ? "ml" : "g",
-                                   usual: before, current: before) { grams in
+        var session = KeypadSession.grams(id: Self.keypadID(entry), name: entry.name, unit: entry.isLiquid ? "ml" : "g",
+                                          usual: before, current: before) { grams in
             QuickLog.setGrams(grams ?? before, of: id, in: context)
-        })
+        }
+        session.onClose = { offerQuantityBack(id, before: before) }
+        appState.openKeypad(session)
+    }
+
+    private func slideQuantity(_ entry: JournalEntry, to grams: Double) {
+        let before = entry.grams, id = entry.id
+        QuickLog.setGrams(grams, of: id, in: modelContext)
+        offerQuantityBack(id, before: before)
+    }
+
+    private func offerQuantityBack(_ id: UUID, before: Double) {
+        let context = modelContext
+        guard let entry = QuickLog.entry(id, in: context), entry.grams != before else { return }
+        withAnimation(.quick) {
+            appState.undo = UndoNotice(text: QuickLog.summary(entry.item, grams: entry.grams)) {
+                QuickLog.setGrams(before, of: id, in: context)
+            }
+        }
     }
 
     private func dragged(_ entry: JournalEntry, to y: CGFloat?) {

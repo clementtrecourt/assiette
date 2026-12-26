@@ -80,6 +80,11 @@ final class RegressionTests: XCTestCase {
         }
     }
 
+    func testChangesAreNotNamedAfterALongerPeriodThanTheHistory() {
+        XCTAssertEqual(InsightChange.table((0..<31).map(Double.init)).map(\.days), [3, 7, 14, 30])
+        XCTAssertEqual(InsightChange.table([80, 79.5]).map(\.days), [3])
+    }
+
     // MARK: Personal foods
 
     func testACorrectedRecipeIsLoggedWithItsNewValues() throws {

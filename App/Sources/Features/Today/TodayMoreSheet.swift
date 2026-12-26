@@ -23,6 +23,7 @@ struct TodayMoreSheet: View {
     let onAction: (TodayMoreAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("today.headerShowsConsumed") private var showsConsumed = false
     @AppStorage("today.hideFoodDetails") private var hideFoodDetails = false
     @AppStorage("today.hideEmptyHours") private var hideEmptyHours = false
     @AppStorage("today.hideSuggestions") private var hideSuggestions = false
@@ -61,6 +62,8 @@ struct TodayMoreSheet: View {
                 .disabled(!hasEntries)
                 .opacity(hasEntries ? 1 : 0.4)
             PanelDivider()
+            toggleRow("Afficher le mangé, pas le restant", icon: "fork.knife", isOn: $showsConsumed)
+            PanelDivider()
             toggleRow("Masquer les détails", icon: "chevron.up.circle.fill", isOn: $hideFoodDetails)
             PanelDivider()
             toggleRow("Masquer les heures vides", icon: "hourglass", isOn: $hideEmptyHours)
@@ -70,7 +73,7 @@ struct TodayMoreSheet: View {
         }
         .tint(Theme.textPrimary)
         .toggleStyle(AppToggleStyle())
-        .appSheet([.height(533)])
+        .appSheet([.height(590)])
     }
 
     private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
