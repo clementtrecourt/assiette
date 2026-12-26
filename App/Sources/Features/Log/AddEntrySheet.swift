@@ -1003,7 +1003,7 @@ private struct AddEntryMacroSummary: View, Equatable {
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                Text(Formatters.number(portion.calories, maxFractionDigits: 0))
+                Text(FoodRowView.formatInt(portion.calories))
                     // MF: "1" stem 4.7 pt on a 24.3 pt figure (0.19 of the height) = DM Sans Bold.
                     .font(Theme.font(35, .bold, relativeTo: .largeTitle))
                     .tracking(-1)

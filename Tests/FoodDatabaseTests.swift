@@ -198,10 +198,17 @@ final class FoodDatabaseTests: XCTestCase {
     }
 
     func testStaplesHaveIcons() throws {
+        var ids: [Int64] = []
         for query in ["oeuf", "lait", "riz", "pomme", "banane", "thon", "steak hache", "poulet", "pain"] {
             let first = try XCTUnwrap(db.search(query).first, query)
             XCTAssertTrue(first.fluent != nil || first.icon != nil, "\(query): \(first.name) has no icon")
+            ids.append(first.id)
         }
+        let batch = db.iconNames(forFoodIds: ids + [-1])
+        for id in ids {
+            XCTAssertEqual(batch[id], db.iconNames(forFoodId: id))
+        }
+        XCTAssertEqual(batch[-1], FoodIconNames(fluent: nil, icon: nil))
     }
 
     func testSearchAsyncMatchesSearch() async {

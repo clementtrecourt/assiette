@@ -109,6 +109,7 @@ struct FoodSearchView: View {
             controller.syncFromHomeStore(hour: contextHour)
         }
         .onChange(of: returns) { _, _ in
+            controller.adapter.refreshAllVisibleIcons()
             guard refocusAfterSheet else { return }
             refocusAfterSheet = false
             refocus()
@@ -310,6 +311,7 @@ struct FoodSearchView: View {
 
     private func sheetDismissed() {
         controller.syncFromHomeStore(hour: contextHour)
+        controller.adapter.refreshAllVisibleIcons()
         if dismissAfterSheet {
             dismissAfterSheet = false
             finishAfterLogging()

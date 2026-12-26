@@ -82,6 +82,9 @@ final class FoodItemTests: XCTestCase {
         XCTAssertTrue(Formatters.kcal(512.4).hasPrefix("512"))
         XCTAssertEqual(Formatters.amount(12.34, of: .protein), "12,3 g")
         XCTAssertEqual(Formatters.amount(450, of: .sodium), "450 mg")
+        for value in [0.0, 0.4, 0.5, 1.5, 2.5, 148.4, 999.6, 1000.0, 1234.4, 12345.6, -42.0, -1234.0] {
+            XCTAssertEqual(FoodRowView.formatInt(value), Formatters.number(value, maxFractionDigits: 0), "\(value)")
+        }
     }
 
     func testDateHelpers() throws {

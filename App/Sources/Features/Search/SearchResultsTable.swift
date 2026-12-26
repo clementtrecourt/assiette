@@ -287,7 +287,20 @@ final class SearchTableAdapter: NSObject, UITableViewDataSource, UITableViewDele
             if let foodCell = cell as? SearchFoodCell {
                 foodCell.refreshIconIfPending()
             } else if let favCell = cell as? SearchFavoritesCell {
-                favCell.refreshIcons()
+                favCell.refreshIcons(force: false)
+            }
+        }
+    }
+
+    /// Re-resolves icons for all visible rows (e.g. after returning from a sheet where the user
+    /// may have picked a custom icon override).
+    func refreshAllVisibleIcons() {
+        guard let tableView else { return }
+        for cell in tableView.visibleCells {
+            if let foodCell = cell as? SearchFoodCell {
+                foodCell.refreshIcon()
+            } else if let favCell = cell as? SearchFavoritesCell {
+                favCell.refreshIcons(force: true)
             }
         }
     }
@@ -361,11 +374,21 @@ final class SearchTableAdapter: NSObject, UITableViewDataSource, UITableViewDele
     }
 }
 
+/// Allows vertical drags starting on row buttons to scroll immediately.
+private final class SearchTableView: UITableView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
+/// Allows horizontal drags starting on favorite tile buttons to scroll immediately.
+private final class SearchHorizontalScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
 struct SearchResultsTableView: UIViewRepresentable {
     let adapter: SearchTableAdapter
 
     func makeUIView(context: Context) -> UITableView {
-        let tableView = UITableView(frame: .zero, style: .plain)
+        let tableView = SearchTableView(frame: .zero, style: .plain)
         adapter.attach(to: tableView)
         return tableView
     }
@@ -481,6 +504,11 @@ private final class SearchFoodCell: UITableViewCell {
 
     func refreshIconIfPending() {
         guard isIconPending, let item else { return }
+        applyIcon(for: item)
+    }
+
+    func refreshIcon() {
+        guard let item else { return }
         applyIcon(for: item)
     }
 
@@ -632,7 +660,7 @@ private final class SearchHeaderCell: UITableViewCell {
 }
 
 private final class SearchFavoritesCell: UITableViewCell {
-    private let scrollView = UIScrollView()
+    private let scrollView = SearchHorizontalScrollView()
     private var tiles: [SearchFavoriteTileButton] = []
     private var renderedKey: [String] = []
 
@@ -674,8 +702,10 @@ private final class SearchFavoritesCell: UITableViewCell {
         scrollView.contentSize = CGSize(width: max(0, x - 4), height: 64)
     }
 
-    func refreshIcons() {
-        for tile in tiles { tile.refreshIconIfPending() }
+    func refreshIcons(force: Bool) {
+        for tile in tiles {
+            if force { tile.refreshIcon() } else { tile.refreshIconIfPending() }
+        }
     }
 
     override func layoutSubviews() {
@@ -769,6 +799,10 @@ private final class SearchFavoriteTileButton: UIButton {
 
     func refreshIconIfPending() {
         guard isIconPending else { return }
+        loadIcon()
+    }
+
+    func refreshIcon() {
         loadIcon()
     }
 

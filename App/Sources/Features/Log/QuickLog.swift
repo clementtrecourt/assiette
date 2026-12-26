@@ -46,7 +46,9 @@ enum QuickLog {
         guard let entry = entry(id, in: context) else { return }
         entry.grams = grams
         try? context.save()
-        remember(grams, for: entry.item)
+        guard entry.source != .quickAdd else { return }
+        // Avoid decoding `entry.item` (which decodes per100 JSON) on every keypad digit.
+        UserDefaults.standard.set(grams, forKey: "lastGrams.\(entry.source.rawValue):\(entry.ref ?? entry.name)")
     }
 
     static func delete(_ ids: [UUID], in context: ModelContext) {
