@@ -49,8 +49,10 @@ struct FoodSearchView: View {
     @State private var dismissAfterSheet = false
     @State private var refocusAfterSheet = false
     @State private var loggedCount = 0
-    /// Foods logged since the page opened (food id → entry).
-    @State private var logged: [String: UUID] = [:]
+    /// Foods logged since the page opened (food id → entry id and current grams).
+    @State private var logged: [String: LoggedSearchEntry] = [:]
+    /// Cached derived collections so typing never rescans SwiftData @Query arrays or UserDefaults.
+    @State private var snapshot = SearchHistorySnapshot()
     @State private var keypad: KeypadSession?
     @State private var undo: UndoNotice?
     @FocusState private var isSearchFocused: Bool
@@ -104,19 +106,100 @@ struct FoodSearchView: View {
         Calendar.current.component(.hour, from: context.time ?? .now)
     }
 
-    /// Latest logged quantity per item key (from the recent entries).
-    private var lastLoggedGrams: [String: Double] {
-        var grams: [String: Double] = [:]
-        for entry in recentEntries {
-            let key = FoodSearchView.key(of: entry)
-            if grams[key] == nil { grams[key] = entry.grams }
-        }
-        return grams
+    /// Changes only when underlying SwiftData collections or target hour change, not while typing.
+    private var snapshotKey: SearchSnapshotKey {
+        SearchSnapshotKey(
+            hour: contextHour,
+            recentCount: recentEntries.count,
+            latestEntryID: recentEntries.first?.id,
+            latestEntryGrams: recentEntries.first?.grams,
+            monthCount: monthEntries.count,
+            favoritesCount: favorites.count,
+            firstFavoriteKey: favorites.first?.key,
+            customCount: customFoods.count
+        )
     }
 
-    /// Usual quantity of an item: remembered by the quantity sheet, else last logged, else one
-    /// serving (or 100 g).
-    private func usualGrams(for item: FoodItem, recent: [String: Double]) -> Double {
+    /// Rebuilds derived lists and lookup tables once per data change instead of on every render.
+    private func refreshSnapshot() {
+        let customByRef = Dictionary(customFoods.map { ($0.id.uuidString, $0.item) },
+                                     uniquingKeysWith: { first, _ in first })
+        func currentItem(_ item: FoodItem) -> FoodItem {
+            guard item.source == .custom, let ref = item.ref else { return item }
+            return customByRef[ref] ?? item
+        }
+
+        var lastGrams: [String: Double] = [:]
+        lastGrams.reserveCapacity(min(recentEntries.count, 64))
+        for entry in recentEntries {
+            let key = FoodSearchView.key(of: entry)
+            if lastGrams[key] == nil { lastGrams[key] = entry.grams }
+        }
+
+        let hour = contextHour
+        let calendar = Calendar.current
+        var days: [String: Set<Date>] = [:]
+        var latestByHour: [String: JournalEntry] = [:]
+        var counts: [Int64: Int] = [:]
+        for entry in monthEntries {
+            if entry.source == .openNutrition, let id = entry.ref.flatMap({ Int64($0) }) {
+                counts[id, default: 0] += 1
+            }
+            let entryHour = calendar.component(.hour, from: entry.createdAt)
+            let difference = abs(entryHour - hour)
+            guard min(difference, 24 - difference) <= 2 else { continue }
+            let key = FoodSearchView.key(of: entry)
+            days[key, default: []].insert(entry.day)
+            if latestByHour[key] == nil { latestByHour[key] = entry }
+        }
+        for entry in recentEntries where entry.source == .openNutrition {
+            if let id = entry.ref.flatMap({ Int64($0) }), counts[id] == nil { counts[id] = 1 }
+        }
+
+        let ranked = days
+            .filter { $0.value.count >= 2 }
+            .sorted { lhs, rhs in
+                if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
+                return lhs.key < rhs.key
+            }
+        let frequent = ranked.prefix(5).compactMap { latestByHour[$0.key].map { currentItem($0.item) } }
+
+        var seen = Set(frequent.map(\.id))
+        var recents: [FoodItem] = []
+        recents.reserveCapacity(20)
+        for entry in recentEntries {
+            let key = FoodSearchView.key(of: entry)
+            guard seen.insert(key).inserted else { continue }
+            recents.append(currentItem(entry.item))
+            if recents.count >= 20 { break }
+        }
+
+        let favItems = favorites.map { ($0, currentItem($0.item)) }
+        let indexedCustom = customFoods.map { food in
+            (food: food, haystack: FoodDatabase.tokens(of: food.name + " " + (food.brand ?? "")).joined(separator: " "))
+        }
+
+        var usual: [String: Double] = [:]
+        func resolveUsual(_ item: FoodItem) {
+            guard usual[item.id] == nil else { return }
+            usual[item.id] = Self.computeUsualGrams(for: item, recent: lastGrams)
+        }
+        for (_, item) in favItems { resolveUsual(item) }
+        for item in frequent { resolveUsual(item) }
+        for item in recents { resolveUsual(item) }
+
+        snapshot = SearchHistorySnapshot(
+            lastLoggedGrams: lastGrams,
+            favoriteItems: favItems,
+            frequentItems: frequent,
+            recentItems: recents,
+            loggedFoodCounts: counts,
+            indexedCustomFoods: indexedCustom,
+            usualGrams: usual
+        )
+    }
+
+    private static func computeUsualGrams(for item: FoodItem, recent: [String: Double]) -> Double {
         if item.source == .quickAdd { return 100 }
         if let remembered = UserDefaults.standard.object(forKey: "lastGrams.\(item.id)") as? Double,
            remembered > 0 {
@@ -126,72 +209,21 @@ struct FoodSearchView: View {
         return item.defaultGrams
     }
 
-    /// Foods logged on at least 2 different days within ±1 h of `hour` in the last 30 days,
-    /// most frequent first (max 5). Only the kept entries pay for `entry.item`.
-    private func frequentItems(hour: Int) -> [FoodItem] {
-        let calendar = Calendar.current
-        var days: [String: Set<Date>] = [:]
-        var latest: [String: JournalEntry] = [:]
-        for entry in monthEntries {
-            let entryHour = calendar.component(.hour, from: entry.createdAt)
-            let difference = abs(entryHour - hour)
-            guard min(difference, 24 - difference) <= 2 else { continue }
-            let key = FoodSearchView.key(of: entry)
-            days[key, default: []].insert(entry.day)
-            if latest[key] == nil { latest[key] = entry }
-        }
-        let ranked = days
-            .filter { $0.value.count >= 2 }
-            .sorted { lhs, rhs in
-                if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
-                return lhs.key < rhs.key
-            }
-        return ranked.prefix(5).compactMap { latest[$0.key].map { current($0.item) } }
-    }
-
-    /// Personal foods and recipes with the values they have now, not those of the last time.
-    private func current(_ item: FoodItem) -> FoodItem {
-        guard item.source == .custom, let ref = item.ref else { return item }
-        return customFoods.first { $0.id.uuidString == ref }?.item ?? item
-    }
-
-    /// Distinct items of the latest journal entries (most recent first), skipping `excluded` keys.
-    private func recentItems(excluding excluded: Set<String>) -> [FoodItem] {
-        var seen = excluded
-        var items: [FoodItem] = []
-        for entry in recentEntries {
-            let key = FoodSearchView.key(of: entry)
-            guard seen.insert(key).inserted else { continue }
-            items.append(current(entry.item))
-            if items.count >= 20 { break }
-        }
-        return items
-    }
-
-    /// OpenNutrition food id -> times logged (last 30 days, plus the latest entries): those
-    /// foods are ranked first by the search when they match.
-    private var loggedFoodCounts: [Int64: Int] {
-        var counts: [Int64: Int] = [:]
-        for entry in monthEntries where entry.source == .openNutrition {
-            if let id = entry.ref.flatMap({ Int64($0) }) { counts[id, default: 0] += 1 }
-        }
-        for entry in recentEntries where entry.source == .openNutrition {
-            if let id = entry.ref.flatMap({ Int64($0) }), counts[id] == nil { counts[id] = 1 }
-        }
-        return counts
+    private func usualGrams(for item: FoodItem) -> Double {
+        if let cached = snapshot.usualGrams[item.id] { return cached }
+        return Self.computeUsualGrams(for: item, recent: snapshot.lastLoggedGrams)
     }
 
     /// Custom foods whose name/brand contains every query word (run with each search).
     private func matchingCustomFoods(for text: String) -> [CustomFood] {
-        guard filter == .all, !text.isEmpty, !customFoods.isEmpty else { return [] }
+        guard filter == .all, !text.isEmpty, !snapshot.indexedCustomFoods.isEmpty else { return [] }
         let words = FoodDatabase.tokens(of: text)
             .filter { !FrenchFoodLexicon.stopWords.contains($0) }
         guard !words.isEmpty else { return [] }
         var matches: [CustomFood] = []
-        for food in customFoods {
-            let haystack = FoodDatabase.tokens(of: food.name + " " + (food.brand ?? "")).joined(separator: " ")
-            if words.allSatisfy({ haystack.contains($0) }) {
-                matches.append(food)
+        for entry in snapshot.indexedCustomFoods {
+            if words.allSatisfy({ entry.haystack.contains($0) }) {
+                matches.append(entry.food)
                 if matches.count >= 10 { break }
             }
         }
@@ -207,15 +239,21 @@ struct FoodSearchView: View {
     var body: some View {
         let text = trimmedQuery
         let custom = customResults
-        let recent = lastLoggedGrams
         Group {
             if isEmbedded {
-                content(text: text, custom: custom, recent: recent)
+                content(text: text, custom: custom)
             } else {
-                content(text: text, custom: custom, recent: recent)
+                content(text: text, custom: custom)
                     .navigationTitle(isSheet ? "Ajouter un aliment" : "Ajouter")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { toolbarContent }
+            }
+        }
+        .onAppear { refreshSnapshot() }
+        .onChange(of: snapshotKey) { _, _ in
+            refreshSnapshot()
+            if !searchedText.isEmpty {
+                customResults = matchingCustomFoods(for: searchedText)
             }
         }
         .task(id: searchKey) { await runSearch(searchKey) }
@@ -235,10 +273,6 @@ struct FoodSearchView: View {
             query = ""
             refocus()
         }
-        .onChange(of: customFoods.count) { _, _ in
-            // A food created from this screen shows up without retyping.
-            customResults = matchingCustomFoods(for: searchedText)
-        }
         .slideCover(item: $activeSheet, onDismiss: sheetDismissed) { sheet in
             sheetContent(sheet)
         }
@@ -248,8 +282,8 @@ struct FoodSearchView: View {
         }
     }
 
-    private func content(text: String, custom: [CustomFood], recent: [String: Double]) -> some View {
-        resultsList(text: text, custom: custom, recent: recent)
+    private func content(text: String, custom: [CustomFood]) -> some View {
+        resultsList(text: text, custom: custom)
             .overlay {
                 if !text.isEmpty, !isSearching, searchedText == text,
                    results.isEmpty, custom.isEmpty {
@@ -261,7 +295,7 @@ struct FoodSearchView: View {
             }
     }
 
-    private func resultsList(text: String, custom: [CustomFood], recent: [String: Double]) -> some View {
+    private func resultsList(text: String, custom: [CustomFood]) -> some View {
         ScrollViewReader { proxy in
             List {
                 // Scroll anchor: every new result set starts at the top.
@@ -271,7 +305,7 @@ struct FoodSearchView: View {
                     .listRowBackground(Theme.raised)
                     .listRowSeparator(.hidden)
                     .id(Self.listTopID)
-                resultsListContent(text: text, custom: custom, recent: recent)
+                resultsListContent(text: text, custom: custom)
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 1)
@@ -287,14 +321,14 @@ struct FoodSearchView: View {
     private static let listTopID = "search-top"
 
     @ViewBuilder
-    private func resultsListContent(text: String, custom: [CustomFood], recent: [String: Double]) -> some View {
+    private func resultsListContent(text: String, custom: [CustomFood]) -> some View {
         if !FoodDatabase.shared.isAvailable {
             databaseErrorSection
         }
         if text.isEmpty {
-            emptyQueryContent(recent: recent)
+            emptyQueryContent
         } else {
-            searchContent(text: text, custom: custom, recent: recent)
+            searchContent(text: text, custom: custom)
         }
         AttributionFooter()
             .listRowBackground(Theme.raised)
@@ -499,48 +533,46 @@ struct FoodSearchView: View {
     }
 
     @ViewBuilder
-    private func emptyQueryContent(recent: [String: Double]) -> some View {
-        if !favorites.isEmpty {
-            favoritesSection(recent: recent)
+    private var emptyQueryContent: some View {
+        if !snapshot.favoriteItems.isEmpty {
+            favoritesSection
         }
 
         let hour = contextHour
-        let frequent = frequentItems(hour: hour)
-        if !frequent.isEmpty {
+        if !snapshot.frequentItems.isEmpty {
             Section {
                 sectionHeaderRow("Choix de \(String(format: "%02d", hour)):00")
-                ForEach(frequent) { item in
-                    foodRow(item, grams: usualGrams(for: item, recent: recent))
+                ForEach(snapshot.frequentItems) { item in
+                    foodRow(item, grams: usualGrams(for: item))
                 }
             }
             .listSectionSeparator(.hidden)
         }
 
-        let recents = recentItems(excluding: Set(frequent.map(\.id)))
-        if !recents.isEmpty {
+        if !snapshot.recentItems.isEmpty {
             Section {
                 sectionHeaderRow("Derniers")
-                ForEach(recents) { item in
-                    foodRow(item, grams: usualGrams(for: item, recent: recent))
+                ForEach(snapshot.recentItems) { item in
+                    foodRow(item, grams: usualGrams(for: item))
                 }
             }
             .listSectionSeparator(.hidden)
         }
 
-        if favorites.isEmpty && frequent.isEmpty && recents.isEmpty {
+        if favorites.isEmpty && snapshot.frequentItems.isEmpty && snapshot.recentItems.isEmpty {
             emptyHint
         }
     }
 
     /// Horizontal row of big icon tiles; one tap logs the usual quantity.
-    private func favoritesSection(recent: [String: Double]) -> some View {
+    private var favoritesSection: some View {
         Section {
             // Tighter under "Favoris" (MF): tiles and captions sit right under the heading.
             sectionHeaderRow("Favoris", bottom: 1)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 4) {
-                    ForEach(favorites) { favorite in
-                        favoriteTile(favorite, recent: recent)
+                    ForEach(snapshot.favoriteItems, id: \.0.id) { favorite, item in
+                        favoriteTile(favorite, item: item)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -552,9 +584,8 @@ struct FoodSearchView: View {
         .listSectionSeparator(.hidden)
     }
 
-    private func favoriteTile(_ favorite: FavoriteFood, recent: [String: Double]) -> some View {
-        let item = current(favorite.item)
-        let grams = usualGrams(for: item, recent: recent)
+    private func favoriteTile(_ favorite: FavoriteFood, item: FoodItem) -> some View {
+        let grams = usualGrams(for: item)
         return Button {
             log(item, grams: grams)
         } label: {
@@ -608,13 +639,13 @@ struct FoodSearchView: View {
     }
 
     @ViewBuilder
-    private func searchContent(text: String, custom: [CustomFood], recent: [String: Double]) -> some View {
+    private func searchContent(text: String, custom: [CustomFood]) -> some View {
         if !custom.isEmpty {
             Section {
                 sectionHeaderRow("Mes aliments")
                 ForEach(custom) { food in
                     let item = food.item
-                    foodRow(item, grams: usualGrams(for: item, recent: recent), highlight: searchedText)
+                    foodRow(item, grams: usualGrams(for: item), highlight: searchedText)
                 }
             }
             .listSectionSeparator(.hidden)
@@ -624,7 +655,7 @@ struct FoodSearchView: View {
             Section {
                 resultsHeaderRow
                 ForEach(results) { item in
-                    foodRow(item, grams: usualGrams(for: item, recent: recent), highlight: searchedText)
+                    foodRow(item, grams: usualGrams(for: item), highlight: searchedText)
                 }
             }
             .listSectionSeparator(.hidden)
@@ -654,14 +685,15 @@ struct FoodSearchView: View {
 
     /// Icon tile, name, "🔥 kcal · G · P · L · quantity", trailing round "+" / check.
     private func foodRow(_ item: FoodItem, grams usual: Double, highlight: String? = nil) -> some View {
-        let checked = isSelected(item)
-        let entryID = logged[item.id]
-        let grams = entryID.flatMap { id in recentEntries.first { $0.id == id }?.grams } ?? usual
+        let entry = logged[item.id]
+        let checked = entry != nil
+        let grams = entry?.grams ?? usual
         return HStack(spacing: 0) {
             Button {
                 open(item)
             } label: {
                 FoodRowView(item: item, grams: grams, highlight: highlight)
+                    .equatable()
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -695,17 +727,16 @@ struct FoodSearchView: View {
             return
         }
         if !isSearching { isSearching = true }
-        // Debounce typing (the task is cancelled on every keystroke; a query takes ~20-60 ms);
-        // a filter change on the text already searched runs immediately.
+        // Short debounce coalesces fast typing bursts; filter changes run immediately.
         if key.text != searchedText {
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 45_000_000)
             if Task.isCancelled { return }
         }
         var found: [FoodItem] = []
         if FoodDatabase.shared.isAvailable {
             let text = key.text
             let kinds = key.filter.kinds
-            let history = loggedFoodCounts
+            let history = snapshot.loggedFoodCounts
             // Phrase rewrite, SQLite queries, ranking and Food → FoodItem conversion all run
             // off the main thread.
             found = await Task.detached(priority: .userInitiated) { () -> [FoodItem] in
@@ -713,7 +744,19 @@ struct FoodSearchView: View {
             }.value
         }
         if Task.isCancelled { return }
-        publish(results: found, custom: matchingCustomFoods(for: key.text), for: key.text)
+        // Pre-populate usual grams for the new result batch once so scrolling never hits UserDefaults.
+        let recent = snapshot.lastLoggedGrams
+        for item in found where snapshot.usualGrams[item.id] == nil {
+            snapshot.usualGrams[item.id] = Self.computeUsualGrams(for: item, recent: recent)
+        }
+        let custom = matchingCustomFoods(for: key.text)
+        for food in custom {
+            let item = food.item
+            if snapshot.usualGrams[item.id] == nil {
+                snapshot.usualGrams[item.id] = Self.computeUsualGrams(for: item, recent: recent)
+            }
+        }
+        publish(results: found, custom: custom, for: key.text)
         isSearching = false
     }
 
@@ -742,8 +785,8 @@ struct FoodSearchView: View {
 
     /// Round "+": logs, or takes back what was logged from here.
     private func toggle(_ item: FoodItem, grams: Double) {
-        if let id = logged[item.id] {
-            QuickLog.delete([id], in: modelContext)
+        if let entry = logged[item.id] {
+            QuickLog.delete([entry.entryID], in: modelContext)
             logged[item.id] = nil
             keypad = nil
             undo = nil
@@ -764,7 +807,8 @@ struct FoodSearchView: View {
     private func log(_ item: FoodItem, grams: Double) {
         let context = modelContext
         let id = QuickLog.add(item, grams: grams, at: self.context, in: context)
-        logged[item.id] = id
+        logged[item.id] = LoggedSearchEntry(entryID: id, grams: grams)
+        snapshot.usualGrams[item.id] = grams
         let typed = query, wasTyping = isSearchFocused
         query = ""
         isSearchFocused = false
@@ -782,7 +826,10 @@ struct FoodSearchView: View {
             keypad = item.source == .quickAdd ? nil : KeypadSession.grams(id: "food:\(item.id)", name: item.name, unit: item.unitSymbol,
                                                              usual: grams, current: grams) { value in
                 undo = nil
-                QuickLog.setGrams(value ?? grams, of: id, in: context)
+                let next = value ?? grams
+                logged[item.id] = LoggedSearchEntry(entryID: id, grams: next)
+                snapshot.usualGrams[item.id] = next
+                QuickLog.setGrams(next, of: id, in: context)
             }
         }
     }
@@ -790,7 +837,7 @@ struct FoodSearchView: View {
     /// Once the field is enabled again: it was disabled under the quantity screen.
     private func refocus() {
         Task {
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(20))
             await focusSearch()
         }
     }
@@ -820,6 +867,32 @@ struct FoodSearchView: View {
 }
 
 // MARK: - Private helpers
+
+private struct LoggedSearchEntry {
+    let entryID: UUID
+    var grams: Double
+}
+
+private struct SearchSnapshotKey: Equatable {
+    let hour: Int
+    let recentCount: Int
+    let latestEntryID: UUID?
+    let latestEntryGrams: Double?
+    let monthCount: Int
+    let favoritesCount: Int
+    let firstFavoriteKey: String?
+    let customCount: Int
+}
+
+private struct SearchHistorySnapshot {
+    var lastLoggedGrams: [String: Double] = [:]
+    var favoriteItems: [(FavoriteFood, FoodItem)] = []
+    var frequentItems: [FoodItem] = []
+    var recentItems: [FoodItem] = []
+    var loggedFoodCounts: [Int64: Int] = [:]
+    var indexedCustomFoods: [(food: CustomFood, haystack: String)] = []
+    var usualGrams: [String: Double] = [:]
+}
 
 private struct SearchQueryKey: Equatable {
     let text: String

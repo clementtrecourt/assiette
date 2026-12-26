@@ -3,7 +3,7 @@ import SwiftUI
 /// Food row of the add flow: 38 pt icon, one-line name (typed words in bold, brand muted), then
 /// "148🔥  18G  2P  7L  •  32 g" for the quantity that would be logged (journal card format).
 /// Usable in any List or stack. Macros are listed G / P / L (`Theme.macroOrder`).
-struct FoodRowView: View {
+struct FoodRowView: View, Equatable {
     let item: FoodItem
     /// Typed query whose words are emphasized in the name (nil / empty: plain name).
     private let highlight: String?
@@ -41,8 +41,6 @@ struct FoodRowView: View {
         return 100
     }
 
-    private var values: NutrientValues { item.per100.forGrams(shownGrams) }
-
     private var quantityLabel: String {
         if item.source == .quickAdd { return "Ajout rapide" }
         return "\(Formatters.number(shownGrams, maxFractionDigits: 0)) \(item.unitSymbol)"
@@ -68,11 +66,11 @@ struct FoodRowView: View {
 
     /// "148🔥  18G  2P  7L  •  32 g" in one light grey, like the journal cards.
     private var detailLine: some View {
-        let v = values
-        let kcal = Text(Formatters.number(v.calories, maxFractionDigits: 0))
+        let scale = shownGrams / 100
+        let kcal = Text(Formatters.number(item.per100.calories * scale, maxFractionDigits: 0))
             + Text(Image(systemName: "flame.fill")).font(.system(size: 10, weight: .semibold))
         let macros = Theme.macroOrder
-            .map { "\(Formatters.number(v.value($0), maxFractionDigits: 0))\(Theme.letter(for: $0))" }
+            .map { "\(Formatters.number(item.per100.value($0) * scale, maxFractionDigits: 0))\(Theme.letter(for: $0))" }
             .joined(separator: "  ")
         return (kcal + Text("  " + macros + "  •  " + quantityLabel))
             .font(FoodRowView.detailFont)

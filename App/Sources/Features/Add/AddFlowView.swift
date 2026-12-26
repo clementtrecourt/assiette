@@ -534,7 +534,6 @@ struct AddWaterSheet: View {
                               onSave: { if let amount { addWater(amount) } })
             }
             .task {
-                try? await Task.sleep(for: .milliseconds(50))
                 await openKeyboard { amountFocused = true } isUp: { amountFocused }
             }
         }
