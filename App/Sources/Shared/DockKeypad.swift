@@ -95,6 +95,7 @@ struct UndoStrip: View {
 /// Numeric keypad docked at the bottom, ready at once (no system keyboard).
 struct DockKeypad: View {
     @Binding var session: KeypadSession?
+    private static let keyImpact = UIImpactFeedbackGenerator(style: .light)
 
     var body: some View {
         if let session {
@@ -179,7 +180,8 @@ struct DockKeypad: View {
     private func key<Label: View>(accessibility: String, isSide: Bool, action: @escaping () -> Void,
                                   @ViewBuilder label: () -> Label) -> some View {
         Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
+            Self.keyImpact.impactOccurred(intensity: 0.6)
+            Self.keyImpact.prepare()
             action()
         } label: {
             label()

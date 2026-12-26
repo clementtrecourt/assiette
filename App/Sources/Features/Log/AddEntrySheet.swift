@@ -113,6 +113,9 @@ struct AddEntrySheet: View {
 
     // MARK: - Helpers (static, usable from init)
 
+    private static let keyImpact = UIImpactFeedbackGenerator(style: .light)
+    private static let saveFeedback = UINotificationFeedbackGenerator()
+
     private static func defaultsKey(for item: FoodItem) -> String { "lastGrams.\(item.id)" }
 
     /// Grams of one serving; quick adds use 100 g = one "portion" (per100 holds absolute values).
@@ -518,15 +521,18 @@ struct AddEntrySheet: View {
     }
 
     private var dayShare: some View {
+        let targets = profiles.first?.targets(on: entryDay, overrides: overrides)
         // MF: ring tops 38 pt under the heading cap.
-        VStack(alignment: .leading, spacing: 26) {
+        return VStack(alignment: .leading, spacing: 26) {
             Text("Impact sur les objectifs")
                 .font(Theme.font(18, .semibold, relativeTo: .title3))
                 .foregroundStyle(Theme.textBody)
             HStack(spacing: 0) {
-                AddEntryDayRing(fraction: share(of: .calories), color: Theme.calories, title: "Calories")
+                AddEntryDayRing(fraction: share(of: .calories, targets: targets), color: Theme.calories, title: "Calories")
+                    .equatable()
                 ForEach(Theme.macroOrder, id: \.self) { key in
-                    AddEntryDayRing(fraction: share(of: key), color: Theme.color(for: key), title: key.label)
+                    AddEntryDayRing(fraction: share(of: key, targets: targets), color: Theme.color(for: key), title: key.label)
+                        .equatable()
                 }
             }
             // MF: four columns over almost the full width (4 pt side insets, first ring centre
@@ -535,10 +541,9 @@ struct AddEntrySheet: View {
         }
     }
 
-    private func share(of key: NutrientKey) -> Double {
+    private func share(of key: NutrientKey, targets: NutrientValues?) -> Double {
         var target: Double?
-        if let profile = profiles.first {
-            let targets = profile.targets(on: entryDay, overrides: overrides)
+        if let targets {
             switch key {
             case .calories, .carbohydrates, .protein, .totalFat: target = targets.value(key)
             default: target = nil
@@ -724,7 +729,8 @@ struct AddEntrySheet: View {
     // MARK: - Input
 
     private func press(_ key: AddEntryKey) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
+        Self.keyImpact.impactOccurred(intensity: 0.6)
+        Self.keyImpact.prepare()
         switch key {
         case .delete:
             if replacesOnType {
@@ -835,7 +841,7 @@ struct AddEntrySheet: View {
         if !isQuickAdd {
             UserDefaults.standard.set(grams, forKey: AddEntrySheet.defaultsKey(for: item))
         }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Self.saveFeedback.notificationOccurred(.success)
         if !andContinue, let onLogged {
             onLogged()
             // Embedded in the add flow, `onLogged` closes the whole page: going back to the
@@ -848,6 +854,8 @@ struct AddEntrySheet: View {
     /// The food comes from the journal or a favourite: its values may be old.
     private func appear() {
         caretOn = true
+        Self.keyImpact.prepare()
+        Self.saveFeedback.prepare()
         guard entry == nil else { return }
         let latest = QuickLog.current(item, in: modelContext)
         if latest != item { replaceItem(latest) }
@@ -1000,7 +1008,7 @@ private struct AddEntryMacroSummary: View {
 }
 
 /// Ring: share of the day's target that the current quantity represents.
-private struct AddEntryDayRing: View {
+private struct AddEntryDayRing: View, Equatable {
     let fraction: Double
     let color: Color
     let title: String

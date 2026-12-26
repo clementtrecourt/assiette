@@ -60,6 +60,9 @@ private struct SlideQuantityModifier: ViewModifier {
     @Environment(AppState.self) private var appState
     @State private var isPressed = false
 
+    private static let pressImpact = UIImpactFeedbackGenerator(style: .light)
+    private static let selectionFeedback = UISelectionFeedbackGenerator()
+
     private func grams(_ move: CGSize) -> Double {
         // Up and right mean more.
         let along = axis == .vertical ? -move.height : move.width
@@ -74,7 +77,10 @@ private struct SlideQuantityModifier: ViewModifier {
                                 quantity: "\(Formatters.number(grams, maxFractionDigits: 0)) \(food.unitSymbol)", kcal: kcal,
                                 left: left + food.per100.calories * (current ?? 0) / 100 - kcal)
         guard next != appState.sliding else { return }
-        if appState.sliding != nil { UISelectionFeedbackGenerator().selectionChanged() }
+        if appState.sliding != nil {
+            Self.selectionFeedback.selectionChanged()
+            Self.selectionFeedback.prepare()
+        }
         appState.sliding = next
     }
 
@@ -86,7 +92,8 @@ private struct SlideQuantityModifier: ViewModifier {
                 SlideTouch(onTap: onTap,
                            onBegan: {
                                isPressed = true
-                               UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                               Self.pressImpact.impactOccurred()
+                               Self.selectionFeedback.prepare()
                                show(current ?? usual)
                            },
                            onMoved: { show(grams($0)) },
