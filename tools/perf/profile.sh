@@ -10,7 +10,7 @@ xcrun simctl launch --console-pty "$sim" "$id" -bench seed -AppleLanguages "(fr)
 cat "$(xcrun simctl get_app_container "$sim" "$id" data)/Documents/bench.json"
 started=$(date +%s)
 # One after the other: together they would slow each other down.
-for gesture in digit journal search letters tabs; do
+for gesture in days search tabs journal digit; do
   pid=$(xcrun simctl launch --terminate-running-process "$sim" "$id" -bench "loop-$gesture" -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $NF}')
   sleep 7
   # `sample` now and then comes back with nothing.

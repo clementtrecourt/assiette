@@ -165,6 +165,10 @@ enum PerfBench {
                 await pause(0.8)
                 appState.addFlow = nil
                 await pause(0.4)
+            case "days":
+                if turn == 1 { appState.selectedTab = .today }
+                appState.selectedDay = appState.today.adding(days: -(turn % 20)).startOfDay
+                await pause(0.3)
             case "letters":
                 let input = firstResponder() as? UIKeyInput
                 if turn % 12 < 6 { input?.insertText(String(Array("poulet")[turn % 12])) } else { input?.deleteBackward() }
