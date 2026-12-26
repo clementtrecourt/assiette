@@ -161,6 +161,7 @@ enum CalorieDistribution: String, Codable, CaseIterable, Identifiable, Sendable 
 struct WeekdayCalorieTargets: Equatable, Sendable {
     static let storageKey = "program.weekdayCalorieTargets"
     static let allowedCalories = 800...10000
+    private static let memo = DecodeMemo<[Int: Int]>()
     private(set) var values: [Int: Int] = [:]
     /// One-off targets ("yyyy-MM-dd"), e.g. a party day. They win over the weekday's target.
     var dated: [String: Int] = [:]
@@ -172,7 +173,7 @@ struct WeekdayCalorieTargets: Equatable, Sendable {
 
     init(data: Data? = nil, dated: [String: Int] = [:]) {
         self.dated = dated.filter { Self.allowedCalories.contains($0.value) }
-        if let data, let decoded = try? JSONDecoder().decode([Int: Int].self, from: data) {
+        if let data, let decoded = Self.memo.value(data, decode: { try? JSONDecoder().decode([Int: Int].self, from: $0) }) {
             values = decoded.filter { (1...7).contains($0.key) && Self.allowedCalories.contains($0.value) }
         }
     }
@@ -237,6 +238,7 @@ struct ProgramPreferences: Codable, Equatable, Sendable {
 
     static let storageKey = "program.preferences"
     static let shiftChoices: [Double] = [10, 20, 30]
+    private static let memo = DecodeMemo<ProgramPreferences>()
 
     private enum CodingKeys: String, CodingKey {
         case collaborativeSplit, diet, floor, training, distribution, highDays, shiftPercent, protein
@@ -258,7 +260,7 @@ struct ProgramPreferences: Codable, Equatable, Sendable {
 
     static var current: ProgramPreferences {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
-              var decoded = try? JSONDecoder().decode(ProgramPreferences.self, from: data)
+              var decoded = memo.value(data, decode: { try? JSONDecoder().decode(ProgramPreferences.self, from: $0) })
         else { return ProgramPreferences() }
         if !CoachingSettings.isCollaborative { decoded.collaborativeSplit = nil }
         return decoded

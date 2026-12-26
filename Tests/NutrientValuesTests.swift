@@ -99,4 +99,27 @@ final class NutrientValuesTests: XCTestCase {
         }
         XCTAssertEqual(Set(NutrientKey.allCases.map(\.rawValue)).count, NutrientKey.allCases.count)
     }
+
+    func testEachKeyHasItsOwnSlot() {
+        XCTAssertEqual(NutrientKey.allCases.map(\.index), Array(NutrientKey.allCases.indices))
+    }
+
+    /// Backups, recipes and the server archive written by earlier versions must still read, and the
+    /// other way round.
+    func testStoredFormsDoNotChange() throws {
+        let values = NutrientValues([.calories: 52, .totalFat: 0.2])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(String(decoding: try encoder.encode(values), as: UTF8.self), #"{"storage":{"calories":52,"total_fat":0.2}}"#)
+        XCTAssertEqual(String(decoding: values.data, as: UTF8.self), #"{"calories":52,"total_fat":0.2}"#)
+        XCTAssertEqual(try JSONDecoder().decode(NutrientValues.self, from: Data(#"{"storage":{"calories":52,"total_fat":0.2}}"#.utf8)), values)
+    }
+
+    func testEqualValuesHashTheSame() {
+        var emptied = sample
+        for key in NutrientKey.allCases { emptied[key] = nil }
+        XCTAssertEqual(emptied, NutrientValues())
+        XCTAssertEqual(emptied.hashValue, NutrientValues().hashValue)
+        XCTAssertNotEqual(NutrientValues([.calories: 0]), NutrientValues())
+    }
 }

@@ -182,34 +182,59 @@ enum NutrientKey: String, CaseIterable, Codable, Hashable, Identifiable, Sendabl
     static let macros: [NutrientKey] = [.protein, .carbohydrates, .totalFat]
 }
 
+extension NutrientKey {
+    /// Position in `allCases`: cases without values are numbered in declaration order.
+    var index: Int { Int(unsafeBitCast(self, to: UInt8.self)) }
+}
+
 /// A sparse bag of nutrient amounts. Missing key = unknown (not zero).
-struct NutrientValues: Codable, Hashable, Sendable {
-    private(set) var storage: [String: Double]
+///
+/// One slot per nutrient, NaN when unknown: the screens add up hundreds of these at each change of the
+/// journal, and a dictionary of strings made that the slowest part.
+struct NutrientValues: Hashable, Sendable {
+    private var amounts: [Double]
+
+    private static let unknown = [Double](repeating: .nan, count: NutrientKey.allCases.count)
 
     init(_ values: [NutrientKey: Double] = [:]) {
-        storage = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
+        amounts = Self.unknown
+        for (key, value) in values { amounts[key.index] = value }
     }
 
     subscript(_ key: NutrientKey) -> Double? {
-        get { storage[key.rawValue] }
-        set { storage[key.rawValue] = newValue }
+        get {
+            let amount = amounts[key.index]
+            return amount.isNaN ? nil : amount
+        }
+        set { amounts[key.index] = newValue ?? .nan }
     }
 
     /// Value or 0 when unknown.
-    func value(_ key: NutrientKey) -> Double { storage[key.rawValue] ?? 0 }
+    func value(_ key: NutrientKey) -> Double {
+        let amount = amounts[key.index]
+        return amount.isNaN ? 0 : amount
+    }
 
     var calories: Double { value(.calories) }
     var protein: Double { value(.protein) }
     var carbs: Double { value(.carbohydrates) }
     var fat: Double { value(.totalFat) }
 
-    var isEmpty: Bool { storage.isEmpty }
-    var knownKeys: [NutrientKey] { NutrientKey.allCases.filter { storage[$0.rawValue] != nil } }
+    var isEmpty: Bool { amounts.allSatisfy(\.isNaN) }
+    var knownKeys: [NutrientKey] { NutrientKey.allCases.filter { !amounts[$0.index].isNaN } }
+
+    static func == (lhs: NutrientValues, rhs: NutrientValues) -> Bool {
+        zip(lhs.amounts, rhs.amounts).allSatisfy { $0 == $1 || ($0.isNaN && $1.isNaN) }
+    }
+
+    func hash(into hasher: inout Hasher) {
+        for amount in amounts { hasher.combine(amount.isNaN ? nil : amount) }
+    }
 
     /// Multiply every value by `factor` (e.g. grams / 100 to go from per-100g to a portion).
     func scaled(by factor: Double) -> NutrientValues {
         var copy = self
-        copy.storage = storage.mapValues { $0 * factor }
+        for index in copy.amounts.indices { copy.amounts[index] *= factor }
         return copy
     }
 
@@ -218,30 +243,41 @@ struct NutrientValues: Codable, Hashable, Sendable {
 
     static func + (lhs: NutrientValues, rhs: NutrientValues) -> NutrientValues {
         var result = lhs
-        result.storage.merge(rhs.storage, uniquingKeysWith: +)
+        result += rhs
         return result
     }
 
-    static func += (lhs: inout NutrientValues, rhs: NutrientValues) { lhs = lhs + rhs }
+    static func += (lhs: inout NutrientValues, rhs: NutrientValues) {
+        for index in lhs.amounts.indices where !rhs.amounts[index].isNaN {
+            lhs.amounts[index] = lhs.amounts[index].isNaN ? rhs.amounts[index] : lhs.amounts[index] + rhs.amounts[index]
+        }
+    }
 
     static func sum<S: Sequence>(_ values: S) -> NutrientValues where S.Element == NutrientValues {
-        // In-place merge: avoids copying the accumulated dictionary at every step.
-        var result = NutrientValues()
-        for value in values {
-            result.storage.merge(value.storage, uniquingKeysWith: +)
-        }
-        return result
+        values.reduce(into: NutrientValues()) { $0 += $1 }
     }
 
     // MARK: Data round-trip (used by SwiftData models)
+
+    /// Raw value of the key -> amount, the stored form.
+    private var named: [String: Double] {
+        Dictionary(uniqueKeysWithValues: knownKeys.map { ($0.rawValue, amounts[$0.index]) })
+    }
+
+    private init(named: [String: Double]) {
+        amounts = Self.unknown
+        for (name, amount) in named {
+            if let key = NutrientKey(rawValue: name) { amounts[key.index] = amount }
+        }
+    }
 
     /// JSON encoding (sorted keys so identical values give identical bytes and share one
     /// decode-cache slot). The result is also seeded into the decode cache.
     var data: Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(storage) else { return Data() }
-        NutrientValuesDecodeCache.shared.insert(storage, for: encoded)
+        guard let encoded = try? encoder.encode(named) else { return Data() }
+        NutrientValuesDecodeCache.shared.insert(self, for: encoded)
         return encoded
     }
 
@@ -250,16 +286,29 @@ struct NutrientValues: Codable, Hashable, Sendable {
     /// and JSONDecoder is by far the most expensive part of that path.
     init(data: Data?) {
         guard let data, !data.isEmpty else {
-            storage = [:]
+            self.init()
             return
         }
         if let cached = NutrientValuesDecodeCache.shared.lookup(data) {
-            storage = cached
+            self = cached
             return
         }
-        let decoded = (try? JSONDecoder().decode([String: Double].self, from: data)) ?? [:]
-        NutrientValuesDecodeCache.shared.insert(decoded, for: data)
-        storage = decoded
+        self.init(named: (try? JSONDecoder().decode([String: Double].self, from: data)) ?? [:])
+        NutrientValuesDecodeCache.shared.insert(self, for: data)
+    }
+}
+
+/// Backups, recipes and the server archive hold `{"storage": {"calories": 52, …}}`.
+extension NutrientValues: Codable {
+    private enum CodingKeys: String, CodingKey { case storage }
+
+    init(from decoder: Decoder) throws {
+        self.init(named: try decoder.container(keyedBy: CodingKeys.self).decode([String: Double].self, forKey: .storage))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(named, forKey: .storage)
     }
 }
 
@@ -269,16 +318,16 @@ final class NutrientValuesDecodeCache: @unchecked Sendable {
     static let shared = NutrientValuesDecodeCache()
 
     private let lock = NSLock()
-    private var storage: [Data: [String: Double]] = [:]
+    private var storage: [Data: NutrientValues] = [:]
     private let limit = 4096
 
-    func lookup(_ data: Data) -> [String: Double]? {
+    func lookup(_ data: Data) -> NutrientValues? {
         lock.lock()
         defer { lock.unlock() }
         return storage[data]
     }
 
-    func insert(_ values: [String: Double], for data: Data) {
+    func insert(_ values: NutrientValues, for data: Data) {
         lock.lock()
         defer { lock.unlock() }
         if storage.count >= limit { storage.removeAll(keepingCapacity: true) }

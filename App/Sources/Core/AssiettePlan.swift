@@ -122,10 +122,12 @@ struct AssiettePlan: Codable, Equatable, Sendable {
 
     static let storageKey = "plan.data"
 
+    private static let memo = DecodeMemo<AssiettePlan>()
+
     static func stored(_ defaults: UserDefaults = .standard) -> AssiettePlan {
-        guard let data = defaults.data(forKey: storageKey),
-              let plan = try? JSONDecoder().decode(AssiettePlan.self, from: data) else { return AssiettePlan() }
-        return plan
+        defaults.data(forKey: storageKey).flatMap { data in
+            memo.value(data) { try? JSONDecoder().decode(AssiettePlan.self, from: $0) }
+        } ?? AssiettePlan()
     }
 }
 

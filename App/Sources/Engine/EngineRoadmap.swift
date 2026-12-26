@@ -17,15 +17,22 @@ struct RoadmapPhase: Codable, Equatable, Identifiable, Sendable {
 
 enum EngineDayKey {
     /// Gregorian whatever calendar the phone uses.
+    private static let gregorian = Calendar(identifier: .gregorian)
+
     private static func calendar(_ zone: TimeZone) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
+        var calendar = gregorian
+        guard calendar.timeZone != zone else { return calendar }
         calendar.timeZone = zone
         return calendar
     }
 
     static func string(_ date: Date, zone: TimeZone = .current) -> String {
         let p = calendar(zone).dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+        func padded(_ number: Int?, _ length: Int) -> String {
+            let digits = String(number ?? 0)
+            return String(repeating: "0", count: max(0, length - digits.count)) + digits
+        }
+        return "\(padded(p.year, 4))-\(padded(p.month, 2))-\(padded(p.day, 2))"
     }
 
     static func date(_ key: String, zone: TimeZone = .current) -> Date? {
