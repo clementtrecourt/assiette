@@ -97,6 +97,8 @@ private struct SlideCoverHost<Content: View>: View {
                     .ignoresSafeArea()
                 content
                     .environment(\.slideCover, state)
+                    // A cover does not inherit the style set on the root view.
+                    .toggleStyle(AppToggleStyle())
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .background(Theme.background.ignoresSafeArea())
                     .offset(x: state.isVisible ? 0 : proxy.size.width + proxy.safeAreaInsets.trailing)

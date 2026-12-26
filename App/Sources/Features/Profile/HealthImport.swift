@@ -231,6 +231,7 @@ struct HealthImportSettings: View {
             .formRow()
         }
         .appForm()
+        .keyboardBar { ProfileKeyboard.dismiss() }
         .navigationTitle("Apple Santé")
         .task(id: "\(healthDays.count)|\(weights.count)|\(profile?.expenditureAnchorKcal ?? 0)") {
             refreshEstimate()

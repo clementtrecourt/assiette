@@ -30,12 +30,12 @@ struct NutritionTableView: View {
 
     private static let primaryRows: [PrimaryRow] = [
         PrimaryRow(key: .calories, indent: false),
-        PrimaryRow(key: .totalFat, indent: false),
-        PrimaryRow(key: .saturatedFats, indent: true),
         PrimaryRow(key: .carbohydrates, indent: false),
         PrimaryRow(key: .totalSugars, indent: true),
         PrimaryRow(key: .dietaryFiber, indent: false),
         PrimaryRow(key: .protein, indent: false),
+        PrimaryRow(key: .totalFat, indent: false),
+        PrimaryRow(key: .saturatedFats, indent: true),
         PrimaryRow(key: .sodium, indent: false),
     ]
 

@@ -320,7 +320,7 @@ private struct ProfileSettingsForm: View {
         }
         .appForm()
         .navigationTitle(page.title)
-        .toolbar { KeyboardToolbar { ProfileKeyboard.dismiss() } }
+        .keyboardBar { ProfileKeyboard.dismiss() }
         .slideCover(item: $flow) { flow in
             switch flow {
             case .goal: GoalFlowView(profile: profile, isNew: false)

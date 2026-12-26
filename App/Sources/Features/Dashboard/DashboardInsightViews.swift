@@ -171,16 +171,14 @@ private struct InsightExplanationSheet: View {
     }
 }
 
-/// Sheet title bar: round close button on the left, centered bold title, hairline below.
+/// Sheet title bar: close button on the left, centered title, hairline below.
 struct InsightSheetHeader: View {
     let title: String
     let onClose: () -> Void
 
     var body: some View {
         ZStack {
-            Text(title)
-                .font(Theme.font(17, .bold, relativeTo: .headline))
-                .foregroundStyle(Theme.textPrimary)
+            InsightNavigationTitle(title: title)
             HStack {
                 Button(action: onClose) {
                     Image(systemName: "xmark")

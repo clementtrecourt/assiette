@@ -318,9 +318,11 @@ struct FlowIntro<Artwork: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
-                artwork
+                // An overlay, so that a picture filling the area cannot widen the page.
+                Color.clear
                     .frame(maxWidth: .infinity)
                     .frame(height: 400)
+                    .overlay { artwork }
                     .clipped()
                     .ignoresSafeArea(edges: .top)
                 Button(action: onClose) {

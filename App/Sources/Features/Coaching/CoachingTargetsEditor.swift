@@ -66,10 +66,8 @@ struct CoachingTargetsEditor: View {
             .keyboardType(.decimalPad)
             .appForm()
             .navigationTitle("Objectifs de base")
-            .toolbar {
-                EditorToolbar(canSave: isValid, onCancel: { dismiss() }, onSave: save)
-                KeyboardToolbar(onNext: next, doneTitle: "Enregistrer", onDone: save)
-            }
+            .toolbar { EditorToolbar(canSave: isValid, onCancel: { dismiss() }, onSave: save) }
+            .keyboardBar(onNext: next, doneTitle: "Enregistrer", onDone: save)
             .onChange(of: caloriesText) {
                 if autoSplit { resplit() }
             }

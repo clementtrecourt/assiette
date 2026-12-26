@@ -49,7 +49,7 @@ One component per job. A screen picks from this list and never draws its own ver
 | filter a list | `SearchField`, `.searchHeader()` |
 | page opened over the app | `ToolPage` (title on the left, close on the right) |
 | pushed page | system bar: centered 18 pt title, chevron without text |
-| editor bar | `EditorToolbar` (leave on the left, save on the right), `KeyboardToolbar` above a number pad |
+| editor bar | `EditorToolbar` (leave on the left, save on the right), `.keyboardBar()` above a number pad |
 | bottom panel | `InsightSheetHeader`, `PanelRow`, `.appSheet()` |
 | multi-step flow | `FlowIntro`, `GoalFlowHeader`, `FlowQuestion`, `ProgramWizardOptionCard` |
 

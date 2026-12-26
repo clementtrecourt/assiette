@@ -99,10 +99,8 @@ struct RecipeEditor: View {
             }
             .appForm()
             .navigationTitle(isEditing ? "Modifier la recette" : "Nouvelle recette")
-            .toolbar {
-                EditorToolbar(canSave: !(trimmedName.isEmpty && ingredients.isEmpty), onCancel: { dismiss() }, onSave: save)
-                KeyboardToolbar { focused = nil }
-            }
+            .toolbar { EditorToolbar(canSave: !(trimmedName.isEmpty && ingredients.isEmpty), onCancel: { dismiss() }, onSave: save) }
+            .keyboardBar { focused = nil }
             .task {
                 // Keyboard first: a new recipe starts with its name.
                 guard !isEditing, name.isEmpty else { return }

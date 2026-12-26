@@ -328,7 +328,7 @@ struct SearchMacroColumns: View {
                         Text(caption)
                             .font(Theme.font(10, .regular, relativeTo: .caption2))
                             .monospacedDigit()
-                            .foregroundStyle(Theme.textQuaternary)
+                            .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }

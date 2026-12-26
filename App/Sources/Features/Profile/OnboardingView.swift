@@ -465,7 +465,7 @@ struct OnboardingView: View {
         .onChange(of: customizeTargets) {
             if !customizeTargets { refreshComputedTargets() }
         }
-        .toolbar { KeyboardToolbar { ProfileKeyboard.dismiss() } }
+        .keyboardBar { ProfileKeyboard.dismiss() }
     }
 
     private func refreshComputedTargets() {

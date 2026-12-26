@@ -162,18 +162,19 @@ struct RootView: View {
     var body: some View {
         @Bindable var appState = appState
         TabView(selection: $appState.selectedTab) {
-            DashboardView()
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !appState.dashboardDetailShown { AddDock() }
+            // Stacked: an inset would not reach the scroll view of the navigation stack.
+            VStack(spacing: 0) {
+                if let update = updates.available, !appState.dashboardDetailShown {
+                    UpdateBanner(update: update, onUpdate: openFeather, onDismiss: {
+                        withAnimation { updates.dismiss() }
+                    })
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if let update = updates.available, !appState.dashboardDetailShown {
-                        UpdateBanner(update: update, onUpdate: openFeather, onDismiss: {
-                            withAnimation { updates.dismiss() }
-                        })
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                DashboardView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if !appState.dashboardDetailShown { AddDock() }
                     }
-                }
+            }
                 .tabItem { Label { Text("Accueil") } icon: { Image(uiImage: RootTabIcon.image(appState.selectedTab == .progress ? "Glyph-accueil-active" : "Glyph-accueil")) } }
                 .tag(AppTab.progress)
 

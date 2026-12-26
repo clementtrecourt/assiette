@@ -152,10 +152,8 @@ struct CustomFoodEditor: View {
             }
             .appForm()
             .navigationTitle(isEditing ? "Modifier l'aliment" : "Nouvel aliment")
-            .toolbar {
-                EditorToolbar(canSave: !trimmedName.isEmpty, onCancel: { dismiss() }, onSave: save)
-                KeyboardToolbar(onNext: next) { focused = nil }
-            }
+            .toolbar { EditorToolbar(canSave: !trimmedName.isEmpty, onCancel: { dismiss() }, onSave: save) }
+            .keyboardBar(onNext: next) { focused = nil }
             .task {
                 // Keyboard first: a new food starts with its name.
                 guard !isEditing, name.isEmpty else { return }

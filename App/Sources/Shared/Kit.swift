@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The app's one set of building blocks. A screen picks from here; it does not draw its own button,
 // section title, form row or chip (DESIGN.md, "Building blocks").
@@ -128,7 +129,7 @@ struct FormHeader: View {
 
     var body: some View {
         SectionTitle(title, trailing: trailing)
-            .listRowInsets(EdgeInsets(top: 22, leading: 0, bottom: 12, trailing: 0))
+            .listRowInsets(EdgeInsets(top: 14, leading: 0, bottom: 12, trailing: 0))
     }
 }
 
@@ -212,6 +213,7 @@ struct InfoRow: View {
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
         }
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 }
@@ -362,7 +364,7 @@ extension View {
     /// Settings and editor pages: grouped raised cards on the page background, 16 pt margins.
     func appForm() -> some View {
         listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
+            .listSectionSpacing(18)
             .contentMargins(.horizontal, 16, for: .scrollContent)
             .environment(\.defaultMinListRowHeight, 52)
             .scrollDismissesKeyboard(.interactively)
@@ -429,22 +431,38 @@ struct EditorToolbar: ToolbarContent {
 }
 
 /// Bar above a number pad, which has no return key: next field when there is one, then done.
-struct KeyboardToolbar: ToolbarContent {
-    var onNext: (() -> Void)?
-    var doneTitle = "OK"
+/// Drawn by the page: a toolbar item placed on the keyboard does not show up in a sheet.
+private struct KeyboardBar: ViewModifier {
+    let onNext: (() -> Void)?
+    let doneTitle: String
     let onDone: () -> Void
+    @State private var isShown = false
 
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            if let onNext {
-                Button("Suivant", action: onNext)
-                    .font(Theme.row)
-                    .foregroundStyle(Theme.textSecondary)
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isShown {
+                    HStack(spacing: 24) {
+                        Spacer()
+                        if let onNext {
+                            Button("Suivant", action: onNext).foregroundStyle(Theme.textSecondary)
+                        }
+                        Button(doneTitle, action: onDone).foregroundStyle(Theme.textPrimary)
+                    }
+                    .font(Theme.font(16, .medium, relativeTo: .body))
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 20)
+                    .frame(height: 46)
+                    .background(Theme.raised)
+                }
             }
-            Button(doneTitle, action: onDone)
-                .font(Theme.font(16, .medium, relativeTo: .body))
-                .foregroundStyle(Theme.textPrimary)
-        }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isShown = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isShown = false }
+    }
+}
+
+extension View {
+    func keyboardBar(onNext: (() -> Void)? = nil, doneTitle: String = "OK", onDone: @escaping () -> Void) -> some View {
+        modifier(KeyboardBar(onNext: onNext, doneTitle: doneTitle, onDone: onDone))
     }
 }

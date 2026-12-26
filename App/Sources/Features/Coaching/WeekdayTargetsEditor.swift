@@ -40,10 +40,8 @@ struct WeekdayTargetsEditor: View {
             }
             .appForm()
             .navigationTitle("Objectifs par jour")
-            .toolbar {
-                EditorToolbar(canSave: valid, onCancel: { dismiss() }, onSave: save)
-                KeyboardToolbar(onNext: next) { focusedDay = nil }
-            }
+            .toolbar { EditorToolbar(canSave: valid, onCancel: { dismiss() }, onSave: save) }
+            .keyboardBar(onNext: next) { focusedDay = nil }
             .task {
                 try? await Task.sleep(for: .milliseconds(450))
                 focusedDay = CoachingFormat.mondayIndex(of: .now) + 1
