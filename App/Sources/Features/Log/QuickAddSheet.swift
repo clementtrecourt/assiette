@@ -63,8 +63,6 @@ struct QuickAddSheet: View {
     @FocusState private var focus: QuickAddField?
     /// Latest quick adds, to log one again in one tap.
     @Query private var recentAdds: [JournalEntry]
-    /// Cached deduplicated quick adds so typing never re-decodes 30 entries per keystroke.
-    @State private var repeatable: [JournalEntry] = []
 
     init(context: LogContext, onLogged: (() -> Void)? = nil) {
         self.init(context: context, isEmbedded: false, onLogged: onLogged)
@@ -213,9 +211,6 @@ struct QuickAddSheet: View {
                 withAnimation(.quick) { proxy.scrollTo(field, anchor: .bottom) }
             }
         }
-        .onAppear { refreshRepeatable() }
-        .onChange(of: recentAdds.count) { _, _ in refreshRepeatable() }
-        .onChange(of: recentAdds.first?.id) { _, _ in refreshRepeatable() }
         .task {
             // Keyboard first. The energy follows from the macros, so typing starts with them.
             await SlideCoverMotion.untilSettled(slideCover)
@@ -226,9 +221,9 @@ struct QuickAddSheet: View {
     // MARK: - Again
 
     /// Last three different quick adds.
-    private func refreshRepeatable() {
+    private var repeatable: [JournalEntry] {
         var seen = Set<String>()
-        repeatable = Array(recentAdds.filter { entry in
+        return Array(recentAdds.filter { entry in
             let n = entry.nutrients
             return seen.insert([n.calories, n.carbs, n.protein, n.fat].map { String(Int($0.rounded())) }.joined(separator: "|")).inserted
         }.prefix(3))

@@ -53,19 +53,17 @@ struct OpenFoodFactsClient {
 
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-        if status == 404 {
-            cache.setObject(CachedProduct(nil), forKey: key)
-            return nil
-        }
+        if status == 404 { return nil }
         guard (200..<300).contains(status) else { throw ClientError.badStatus(status) }
         let item = map(json: data, barcode: digits)
-        cache.setObject(CachedProduct(item), forKey: key)
+        // An unknown product is asked again: it may just have been added there.
+        if let item { cache.setObject(CachedProduct(item), forKey: key) }
         return item
     }
 
     private final class CachedProduct {
-        let item: FoodItem?
-        init(_ item: FoodItem?) { self.item = item }
+        let item: FoodItem
+        init(_ item: FoodItem) { self.item = item }
     }
 
     /// Pure mapping of an OFF API v2 product JSON payload to a `FoodItem`.

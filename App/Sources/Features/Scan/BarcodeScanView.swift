@@ -871,7 +871,7 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
         case .barcode:
             scanner = DataScannerViewController(
                 recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
-                qualityLevel: .fast,
+                qualityLevel: .balanced,
                 recognizesMultipleItems: false,
                 isHighFrameRateTrackingEnabled: false,
                 isPinchToZoomEnabled: true,

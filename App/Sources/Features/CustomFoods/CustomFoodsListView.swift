@@ -50,8 +50,6 @@ struct CustomFoodsListView: View {
     @State private var loggedTick = 0
     @State private var deleteTick = 0
     @State private var didLog = false
-    /// Cached filtered rows so scrolling and unrelated state changes skip re-sorting and folding.
-    @State private var displayedFoods: [CustomFood] = []
 
     init(pickContext: LogContext?, onLogged: (() -> Void)? = nil) {
         self.pickContext = pickContext
@@ -60,28 +58,20 @@ struct CustomFoodsListView: View {
 
     private var isPicking: Bool { pickContext != nil }
 
-    private var filterKey: CustomFoodsFilterKey {
-        CustomFoodsFilterKey(
-            segment: segment,
-            query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
-            count: allFoods.count,
-            firstID: allFoods.first?.id,
-            firstName: allFoods.first?.name
-        )
-    }
-
-    private func refreshDisplayedFoods() {
-        let inSegment = allFoods
+    private var segmentFoods: [CustomFood] {
+        allFoods
             .filter { segment == .recipes ? $0.isRecipe : !$0.isRecipe }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var filteredFoods: [CustomFood] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        displayedFoods = query.isEmpty
-            ? inSegment
-            : inSegment.filter { CustomFoodsText.matches(query, name: $0.name, brand: $0.brand) }
+        guard !query.isEmpty else { return segmentFoods }
+        return segmentFoods.filter { CustomFoodsText.matches(query, name: $0.name, brand: $0.brand) }
     }
 
     var body: some View {
-        let foods = displayedFoods
+        let foods = filteredFoods
         List {
             if foods.isEmpty {
                 emptyState
@@ -125,13 +115,10 @@ struct CustomFoodsListView: View {
         .navigationTitle("Aliments et recettes")
         .onAppear {
             // Opened from the "Recettes" tab: show them first, when there are any.
-            if !didChooseSegment {
-                didChooseSegment = true
-                if isPicking, allFoods.contains(where: \.isRecipe) { segment = .recipes }
-            }
-            refreshDisplayedFoods()
+            guard !didChooseSegment else { return }
+            didChooseSegment = true
+            if isPicking, allFoods.contains(where: \.isRecipe) { segment = .recipes }
         }
-        .onChange(of: filterKey) { _, _ in refreshDisplayedFoods() }
         .animation(.default, value: segment)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -152,7 +139,6 @@ struct CustomFoodsListView: View {
             }
         }
         .slideCover(item: $sheet, onDismiss: {
-            refreshDisplayedFoods()
             if didLog {
                 didLog = false
                 onLogged?()
@@ -326,12 +312,4 @@ struct CustomFoodsListView: View {
             try? modelContext.save()
         }
     }
-}
-
-private struct CustomFoodsFilterKey: Equatable {
-    let segment: CustomFoodsSegment
-    let query: String
-    let count: Int
-    let firstID: UUID?
-    let firstName: String?
 }

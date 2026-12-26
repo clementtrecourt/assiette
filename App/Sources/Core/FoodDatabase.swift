@@ -138,7 +138,8 @@ final class FoodDatabase: @unchecked Sendable {
         for row in rows {
             map[row.id] = PreparsedCandidate(row)
         }
-        genericCandidates = map
+        // A failed read must not empty the search for good.
+        if !map.isEmpty { genericCandidates = map }
         return map
     }
 

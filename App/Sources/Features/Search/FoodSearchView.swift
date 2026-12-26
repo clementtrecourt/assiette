@@ -174,7 +174,7 @@ struct FoodSearchView: View {
             if recents.count >= 20 { break }
         }
 
-        let favItems = favorites.map { ($0, currentItem($0.item)) }
+        let favItems = favorites.map { currentItem($0.item) }
         let indexedCustom = customFoods.map { food in
             (food: food, haystack: FoodDatabase.tokens(of: food.name + " " + (food.brand ?? "")).joined(separator: " "))
         }
@@ -184,7 +184,7 @@ struct FoodSearchView: View {
             guard usual[item.id] == nil else { return }
             usual[item.id] = Self.computeUsualGrams(for: item, recent: lastGrams)
         }
-        for (_, item) in favItems { resolveUsual(item) }
+        for item in favItems { resolveUsual(item) }
         for item in frequent { resolveUsual(item) }
         for item in recents { resolveUsual(item) }
 
@@ -571,8 +571,8 @@ struct FoodSearchView: View {
             sectionHeaderRow("Favoris", bottom: 1)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 4) {
-                    ForEach(snapshot.favoriteItems, id: \.0.id) { favorite, item in
-                        favoriteTile(favorite, item: item)
+                    ForEach(snapshot.favoriteItems) { item in
+                        favoriteTile(item)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -584,7 +584,7 @@ struct FoodSearchView: View {
         .listSectionSeparator(.hidden)
     }
 
-    private func favoriteTile(_ favorite: FavoriteFood, item: FoodItem) -> some View {
+    private func favoriteTile(_ item: FoodItem) -> some View {
         let grams = usualGrams(for: item)
         return Button {
             log(item, grams: grams)
@@ -600,7 +600,7 @@ struct FoodSearchView: View {
                 Label("Choisir la quantité", systemImage: "slider.horizontal.3")
             }
             Button(role: .destructive) {
-                modelContext.delete(favorite)
+                for favorite in favorites where favorite.key == item.id { modelContext.delete(favorite) }
                 try? modelContext.save()
             } label: {
                 Label("Retirer des favoris", systemImage: "star.slash")
@@ -856,6 +856,8 @@ struct FoodSearchView: View {
     }
 
     private func sheetDismissed() {
+        // A personal food may have been corrected there.
+        refreshSnapshot()
         if dismissAfterSheet {
             dismissAfterSheet = false
             finishAfterLogging()
@@ -886,7 +888,8 @@ private struct SearchSnapshotKey: Equatable {
 
 private struct SearchHistorySnapshot {
     var lastLoggedGrams: [String: Double] = [:]
-    var favoriteItems: [(FavoriteFood, FoodItem)] = []
+    /// Plain values: a favourite removed meanwhile must not be read again.
+    var favoriteItems: [FoodItem] = []
     var frequentItems: [FoodItem] = []
     var recentItems: [FoodItem] = []
     var loggedFoodCounts: [Int64: Int] = [:]
