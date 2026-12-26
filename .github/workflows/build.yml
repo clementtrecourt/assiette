@@ -98,7 +98,7 @@ jobs:
         if: failure()
         run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
 
-  # Robot in the simulator; `shots` picks one class or test (JournalRobot, LibraryRobot, ProgramRobot).
+  # Robot in the simulator; `shots` picks classes or tests, separated by spaces (JournalRobot/testX).
   robot:
     if: contains(fromJSON('["", "all", "robot"]'), inputs.job || '')
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
@@ -151,9 +151,10 @@ jobs:
           # The app's keyboard, not the Mac's, and no typing tutorial.
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          only=(); for name in $ONLY; do only+=("-only-testing:AssietteUITests/$name"); done
           xcodebuild test -project Assiette.xcodeproj -scheme Robot \
             -destination "id=$SIM" -derivedDataPath build/robot -resultBundlePath build/robot.xcresult \
-            ${ONLY:+-only-testing:AssietteUITests/$ONLY} CODE_SIGNING_ALLOWED=NO \
+            ${only[@]+"${only[@]}"} CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/robot.log | xcbeautify --renderer github-actions
 
       - name: Pictures of the failures
