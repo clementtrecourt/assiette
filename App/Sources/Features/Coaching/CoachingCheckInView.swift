@@ -48,13 +48,13 @@ struct CoachingCheckInView: View {
         } footer: {
             bottomBar
         }
-        .task { load() }
+        .task { await load() }
         .sensoryFeedback(.selection, trigger: stepTick)
     }
 
-    private func load() {
+    private func load() async {
         guard snapshot == nil else { return }
-        let snapshot = CoachingService.snapshot(profile: profile, context: modelContext)
+        let snapshot = await CoachingStore.shared.current(modelContext)
         self.snapshot = snapshot
         base = CoachingService.proposal(snapshot: snapshot, profile: profile, steerToGoalWeight: true)
     }

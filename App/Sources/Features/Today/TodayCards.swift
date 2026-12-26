@@ -407,15 +407,17 @@ struct TodayEntryCard: View {
 /// Quantity (tap: keypad) and handle (drag: another hour) over a food card.
 struct TodayEntryControls: View {
     let entry: JournalEntry
-    let isEditing: Bool
+    let keypadID: String
     let onQuantity: () -> Void
     let onSlide: (Double) -> Void
     /// Calories left today, for the readout.
     let left: Double
     /// Finger position in global coordinates, then nil when released.
     let onDrag: (CGFloat?) -> Void
+    @Environment(AppState.self) private var appState
 
     var body: some View {
+        let isEditing = appState.keypad?.id == keypadID
         HStack(spacing: 0) {
             if entry.source != .quickAdd {
                 Group {
@@ -495,6 +497,47 @@ struct TodayGhostCard: View {
                 .strokeBorder(Theme.textQuaternary, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// Food being dragged by its handle, the finger and the hour under it. The timeline only follows the
+/// hour, the label follows the finger.
+@Observable
+final class TodayDrag {
+    private(set) var id: UUID?
+    private(set) var y: CGFloat = 0
+    private(set) var hour: Int?
+
+    func move(_ id: UUID, y: CGFloat, hour: Int) {
+        self.y = y
+        if self.id != id { self.id = id }
+        if self.hour != hour { self.hour = hour }
+    }
+
+    func end() {
+        id = nil
+        hour = nil
+    }
+}
+
+/// Hour under the finger, just above it.
+struct TodayDragLabel: View {
+    let drag: TodayDrag
+
+    var body: some View {
+        if let hour = drag.hour {
+            GeometryReader { geo in
+                Text(TodayTimeFormat.hour(hour))
+                    .font(Theme.font(18, .bold, relativeTo: .headline))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.onAccent)
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
+                    .background(Theme.accent, in: Capsule())
+                    .position(x: geo.size.width / 2, y: drag.y - geo.frame(in: .global).minY - 44)
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 

@@ -83,7 +83,7 @@ struct ProgramWizardView: View {
         .sensoryFeedback(.success, trigger: finishTick)
         .task {
             if snapshot == nil {
-                snapshot = CoachingService.snapshot(profile: profile, context: modelContext)
+                snapshot = await CoachingStore.shared.current(modelContext)
             }
         }
     }

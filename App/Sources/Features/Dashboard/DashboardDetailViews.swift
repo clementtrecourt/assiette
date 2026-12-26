@@ -220,7 +220,6 @@ struct DashboardWeightTrendDetail: View {
     let targetKg: Double?
     let today: Date
 
-    @Query(sort: \WeightEntry.date) private var weights: [WeightEntry]
     private var settings = InsightSettings("weight", defaultRange: .quarter)
     @State private var fitToData = true
     @State private var showingAdd = false
@@ -234,8 +233,7 @@ struct DashboardWeightTrendDetail: View {
     var body: some View {
         let range = settings.range.wrappedValue
         let averaging = settings.averaging.wrappedValue
-        let scale = ProgressStats.dailyScaleWeights(weights)
-        let all = DashboardInsights.weightPoints(snapshot, scale: scale)
+        let all = DashboardInsights.weightPoints(snapshot, scale: snapshot.scale)
         let start = range.startDate(today: today, firstDay: snapshot.days.first?.date)
         let daily = all.filter { $0.date >= start }
         let points = InsightPoint.averaged(daily, by: averaging)
@@ -319,7 +317,7 @@ struct DashboardWeightTrendDetail: View {
             }
         }
         .sheet(isPresented: $showingAdd) {
-            ProgressAddWeightSheet(initialKg: weights.last?.kg)
+            ProgressAddWeightSheet(initialKg: snapshot.latestScaleKg)
         }
     }
 
@@ -345,7 +343,7 @@ struct DashboardWeightTrendDetail: View {
 struct DashboardGoalDetail: View {
     let progress: DashboardGoalProgress?
     let snapshot: CoachingSnapshot
-    let weights: [WeightEntry]
+    let latestKg: Double?
     let goal: WeightGoal
     /// Planned weekly change (kg, positive), for the optimistic ETA.
     let weeklyRateKg: Double
@@ -382,10 +380,9 @@ struct DashboardGoalDetail: View {
     @ViewBuilder
     private func content(_ progress: DashboardGoalProgress) -> some View {
         let useTrend = tab == 1
-        let scale = ProgressStats.dailyScaleWeights(weights)
-        let steps = DashboardInsights.goalSteps(progress: progress, snapshot: snapshot, scale: scale,
+        let steps = DashboardInsights.goalSteps(progress: progress, snapshot: snapshot, scale: snapshot.scale,
                                                 useTrend: useTrend, today: today)
-        let currentKg = useTrend ? progress.currentKg : (weights.last?.kg ?? progress.currentKg)
+        let currentKg = useTrend ? progress.currentKg : (latestKg ?? progress.currentKg)
         let distance = progress.distance(from: currentKg)
         let duration = max(InsightCalendar.days(from: progress.startDate, to: today), 0)
         let eta: Date? = weeklyRateKg > 0.01 ? today.adding(days: Int((distance / weeklyRateKg * 7).rounded())) : nil

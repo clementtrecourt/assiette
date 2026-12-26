@@ -477,3 +477,20 @@ func openKeyboard(_ request: () -> Void, isUp: () -> Bool) async {
         try? await Task.sleep(for: .milliseconds(250))
     }
 }
+
+// MARK: - Keypad
+
+/// Listens to the docked keypad apart from the page, which must not be worked out again at each digit.
+private struct KeypadListener: ViewModifier {
+    let action: (String?) -> Void
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content.onChange(of: appState.keypad?.id) { _, id in action(id) }
+    }
+}
+
+extension View {
+    /// Runs when the keypad opens for something (its id) or closes (nil).
+    func onKeypadChange(_ action: @escaping (String?) -> Void) -> some View { modifier(KeypadListener(action: action)) }
+}

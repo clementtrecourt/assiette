@@ -24,7 +24,7 @@ enum ProgressRange: Int, CaseIterable, Identifiable {
 }
 
 /// One dated value of a chart (one per calendar day).
-struct ProgressChartPoint: Identifiable, Hashable {
+struct ProgressChartPoint: Identifiable, Hashable, Sendable {
     var date: Date
     var value: Double
     var id: Date { date }
@@ -43,19 +43,6 @@ struct ProgressBalancePoint: Identifiable, Hashable {
 
 /// Small pure helpers shared by the dashboard and the weight screens.
 enum ProgressStats {
-    /// Mean scale weight per calendar day (weights sorted ascending), from `start` on.
-    static func dailyScaleWeights(_ weights: [WeightEntry], from start: Date = .distantPast) -> [ProgressChartPoint] {
-        var byDay: [Date: (sum: Double, count: Int)] = [:]
-        for entry in weights where entry.date >= start {
-            let day = entry.date.startOfDay
-            let current = byDay[day] ?? (sum: 0, count: 0)
-            byDay[day] = (sum: current.sum + entry.kg, count: current.count + 1)
-        }
-        return byDay
-            .map { ProgressChartPoint(date: $0.key, value: $0.value.sum / Double($0.value.count)) }
-            .sorted { $0.date < $1.date }
-    }
-
     /// Signed kg string: "+1,25 kg", "−0,8 kg", "0 kg".
     static func signedKg(_ delta: Double) -> String {
         let rounded = (delta * 100).rounded() / 100
@@ -73,6 +60,7 @@ enum ProgressStats {
 /// Targets are not recomputed here: they only change at check-ins and program edits
 /// (`CoachingService`).
 enum ProgressWeightSync {
+    @MainActor
     static func syncProfileWeight(in context: ModelContext) {
         // Persist pending inserts/deletes first so the fetch below sees them.
         try? context.save()
@@ -86,6 +74,7 @@ enum ProgressWeightSync {
             profile.weightKg = latest.kg
         }
         try? context.save()
+        CoachingStore.shared.refresh()
     }
 
     /// Parses a French or English decimal ("72,5" / "72.5"). Returns nil when out of range.

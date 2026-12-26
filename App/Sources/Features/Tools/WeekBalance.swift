@@ -45,7 +45,7 @@ enum WeekBalance {
     }
 
     static func eaten(_ entries: [JournalEntry]) -> [Date: Double] {
-        entries.reduce(into: [:]) { $0[$1.day.startOfDay, default: 0] += $1.nutrients.calories }
+        entries.reduce(into: [:]) { $0[$1.day.startOfDay, default: 0] += $1.per100.calories * $1.grams / 100 }
     }
 }
 
@@ -61,6 +61,19 @@ struct WeekBalanceModifier: ViewModifier {
     @Query private var checkIns: [CoachingCheckIn]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
 
+    @State private var last = Last()
+
+    /// Targets given last: food logged today changes none of them, and the screens then have nothing
+    /// to do.
+    private final class Last {
+        private var targets = WeekdayCalorieTargets()
+
+        func updated(_ new: WeekdayCalorieTargets) -> WeekdayCalorieTargets {
+            if new != targets { targets = new }
+            return targets
+        }
+    }
+
     init() {
         let start = Date.now.startOfDay.adding(days: -Self.historyDays - 7)
         _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
@@ -68,7 +81,7 @@ struct WeekBalanceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.weekdayCalorieTargets, targets)
+            .environment(\.weekdayCalorieTargets, last.updated(targets))
     }
 
     private var targets: WeekdayCalorieTargets {

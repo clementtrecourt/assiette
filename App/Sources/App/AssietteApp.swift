@@ -16,6 +16,8 @@ struct AssietteApp: App {
         Self.configureNavigationBarAppearance()
         if !Self.isRunningTests {
             Self.prewarmFoodDatabase()
+            // At once, beside the launch: Accueil finds its trends ready.
+            CoachingStore.shared.refresh()
         }
     }
 
@@ -248,7 +250,7 @@ struct RootView: View {
                 CoachingCheckInView(profile: profile)
             }
         }
-        .overlay(alignment: .top) { SlideReadoutView(readout: appState.sliding) }
+        .overlay(alignment: .top) { RootSlideReadout() }
         .overlay { if DemoSupport.showsWidget { DemoWidgetPreview() } }
         .slideCover(item: $appState.tool) { $0.page }
         .modifier(OpenedBackupModifier(isReady: profiles.first?.hasCompletedOnboarding ?? false))
@@ -314,6 +316,13 @@ struct RootView: View {
             set: { _ in }
         )
     }
+}
+
+/// Follows the finger on its own, without working out the tabs again at each step.
+private struct RootSlideReadout: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View { SlideReadoutView(readout: appState.sliding) }
 }
 
 /// Tab glyphs lowered 4 pt (8 pt transparent band on top), to sit where the reference's icons do.

@@ -88,11 +88,11 @@ struct DashboardGoalProgress {
     /// - Parameters:
     ///   - checkIns: sorted by date, ascending.
     ///   - weights: sorted by date, ascending.
-    static func compute(profile: UserProfile?, checkIns: [CoachingCheckIn], weights: [WeightEntry],
+    static func compute(profile: UserProfile?, checkIns: [CoachingCheckIn], weights: [ProgressChartPoint],
                         snapshot: CoachingSnapshot, goalStart: AssiettePlan.GoalStart? = nil) -> DashboardGoalProgress?
     {
         guard let profile, profile.goal != .maintain, let target = profile.targetWeightKg else { return nil }
-        let current = snapshot.trendKg ?? weights.last?.kg ?? profile.weightKg
+        let current = snapshot.trendKg ?? weights.last?.value ?? profile.weightKg
 
         // The goal started at the first check-in of the latest run with the current goal.
         var startCheckIn: CoachingCheckIn?
@@ -118,8 +118,8 @@ struct DashboardGoalProgress {
         if startKg == nil {
             let day = startDate.startOfDay
             startKg = snapshot.days.first(where: { $0.date >= day && $0.smoothedTrendKg != nil })?.smoothedTrendKg
-                ?? weights.first(where: { $0.date >= day })?.kg
-                ?? weights.last?.kg
+                ?? weights.first(where: { $0.date >= day })?.value
+                ?? weights.last?.value
                 ?? profile.weightKg
         }
         let start = startKg ?? current

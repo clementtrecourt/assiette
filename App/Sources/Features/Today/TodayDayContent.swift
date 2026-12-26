@@ -158,8 +158,7 @@ struct TodayDayContent: View {
     @State private var showMore = false
     /// Action chosen in the "Plus" sheet, run once the sheet has closed (one sheet at a time).
     @State private var pendingMoreAction: TodayMoreAction?
-    /// Food being dragged by its handle, the finger and the hour under it.
-    @State private var drag: (id: UUID, y: CGFloat, hour: Int)?
+    @State private var drag = TodayDrag()
     @State private var hourFrames = TodayHourFrames()
     /// Foods pencilled in for the rest of the day, until logged or hidden.
     @State private var ghosts: [TodayGhost] = []
@@ -209,15 +208,15 @@ struct TodayDayContent: View {
         let targets = self.targets
 
         ScrollViewReader { proxy in
-            timeline(buckets: buckets)
+            timeline(buckets: buckets, left: targets.calories - totals.calories)
                 .task(id: day) {
                     // Let the List lay out its rows before scrolling.
                     try? await Task.sleep(for: .milliseconds(60))
                     guard !Task.isCancelled else { return }
                     scrollToInitialHour(proxy)
                 }
-                .onChange(of: appState.keypad?.id) { _, id in
-                    guard let entry = entries.first(where: { Self.keypadID($0) == id }) else { return }
+                .onKeypadChange { id in
+                    guard let id, let entry = entries.first(where: { Self.keypadID($0) == id }) else { return }
                     let target = entry.persistentModelID
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(120))
@@ -225,7 +224,7 @@ struct TodayDayContent: View {
                     }
                 }
         }
-        .overlay { dragLabel }
+        .overlay { TodayDragLabel(drag: drag) }
         .safeAreaInset(edge: .top, spacing: 0) {
             pinnedTop(totals: totals, targets: targets)
         }
@@ -317,7 +316,8 @@ struct TodayDayContent: View {
         .background(Theme.raised.ignoresSafeArea(edges: .top))
     }
 
-    private func timeline(buckets: TodayHourBuckets) -> some View {
+    /// - Parameter left: calories left on this day.
+    private func timeline(buckets: TodayHourBuckets, left: Double) -> some View {
         let first = firstHour(buckets)
         let current = currentHour
         return List {
@@ -335,25 +335,26 @@ struct TodayDayContent: View {
                 TodayHourRow(hour: hour,
                              isNow: hour == current,
                              totals: hourEntries.isEmpty ? nil : buckets.totalsByHour[hour],
-                             isTarget: drag?.hour == hour) {
+                             isTarget: drag.hour == hour) {
                     add(at: hour)
                 }
                 .background {
-                    GeometryReader { geo in
+                    // Only while a food is dragged: otherwise each row would report every scrolled point.
+                    if drag.id != nil { GeometryReader { geo in
                         Color.clear
                             .onAppear { hourFrames.set(geo.frame(in: .global).minY, for: hour) }
                             .onChange(of: geo.frame(in: .global).minY) { _, top in hourFrames.set(top, for: hour) }
                             .onDisappear { hourFrames.set(nil, for: hour) }
-                    }
+                    } }
                 }
                 .background(TodayTimelineLine(top: hour != hours.first, bottom: hour != hours.last || !hourEntries.isEmpty || !ghosts(at: hour).isEmpty))
                 .todayListRow()
                 .id(Self.hourID(hour))
                 ForEach(hourEntries, id: \.persistentModelID) { entry in
-                    entryRow(entry)
+                    entryRow(entry, left: left)
                 }
                 ForEach(ghosts(at: hour)) { ghost in
-                    ghostRow(ghost)
+                    ghostRow(ghost, left: left)
                 }
             }
             nutrientsRow
@@ -426,11 +427,10 @@ struct TodayDayContent: View {
         }
     }
 
-    private func ghostRow(_ ghost: TodayGhost) -> some View {
-        let calories = NutrientValues.sum(entries.map(\.nutrients)).calories
-        return TodayGhostCard(ghost: ghost)
+    private func ghostRow(_ ghost: TodayGhost, left: Double) -> some View {
+        TodayGhostCard(ghost: ghost)
             .slideQuantity(axis: .horizontal, food: ghost.item, current: nil, usual: ghost.grams, magnets: ghost.quantities,
-                           left: targets.calories - calories,
+                           left: left,
                            onTap: { confirm(ghost, grams: ghost.grams) },
                            onCommit: { confirm(ghost, grams: $0) },
                            onHold: nil)
@@ -462,7 +462,7 @@ struct TodayDayContent: View {
 
     // MARK: - Entry rows
 
-    private func entryRow(_ entry: JournalEntry) -> some View {
+    private func entryRow(_ entry: JournalEntry, left: Double) -> some View {
         Button {
             sheet = .edit(entry)
         } label: {
@@ -470,13 +470,13 @@ struct TodayDayContent: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .trailing) {
-            TodayEntryControls(entry: entry, isEditing: appState.keypad?.id == Self.keypadID(entry),
+            TodayEntryControls(entry: entry, keypadID: Self.keypadID(entry),
                                onQuantity: { editQuantity(entry) },
                                onSlide: { slideQuantity(entry, to: $0) },
-                               left: targets.calories - NutrientValues.sum(entries.map(\.nutrients)).calories,
+                               left: left,
                                onDrag: { dragged(entry, to: $0) })
         }
-        .opacity(drag?.id == entry.id ? 0.4 : 1)
+        .opacity(drag.id == entry.id ? 0.4 : 1)
         .contentShape(.contextMenuPreview,
                       RoundedRectangle(cornerRadius: TodayTimelineMetrics.cardRadius, style: .continuous))
         .contextMenu {
@@ -707,31 +707,14 @@ struct TodayDayContent: View {
 
     private func dragged(_ entry: JournalEntry, to y: CGFloat?) {
         if let y {
-            guard let hour = hourFrames.hour(at: y) else { return }
-            if hour != drag?.hour { UISelectionFeedbackGenerator().selectionChanged() }
-            drag = (entry.id, y, hour)
+            // The rows report where they are from the first move on.
+            let hour = hourFrames.hour(at: y) ?? Calendar.current.component(.hour, from: entry.createdAt)
+            if hour != drag.hour { UISelectionFeedbackGenerator().selectionChanged() }
+            drag.move(entry.id, y: y, hour: hour)
         } else {
-            let hour = drag?.hour
-            drag = nil
+            let hour = drag.hour
+            drag.end()
             if let hour, hour != Calendar.current.component(.hour, from: entry.createdAt) { move(entry, toHour: hour) }
-        }
-    }
-
-    /// Hour under the finger, just above it.
-    @ViewBuilder
-    private var dragLabel: some View {
-        if let drag {
-            GeometryReader { geo in
-                Text(TodayTimeFormat.hour(drag.hour))
-                    .font(Theme.font(18, .bold, relativeTo: .headline))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 16)
-                    .frame(height: 40)
-                    .background(Theme.accent, in: Capsule())
-                    .position(x: geo.size.width / 2, y: drag.y - geo.frame(in: .global).minY - 44)
-            }
-            .allowsHitTesting(false)
         }
     }
 

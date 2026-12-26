@@ -74,12 +74,11 @@ private struct ProgramContent: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \CoachingCheckIn.date, order: .reverse) private var checkIns: [CoachingCheckIn]
     @Query(sort: \ExceptionPeriod.start, order: .reverse) private var exceptions: [ExceptionPeriod]
-    @Query(sort: \WeightEntry.date) private var weights: [WeightEntry]
     @Environment(\.weekdayCalorieTargets) private var overrides
     @AppStorage(CoachingSettings.collaborativeKey) private var collaborative = false
 
     @State private var sheet: ProgramSheet?
-    @State private var trendKg: Double?
+    @State private var coaching = CoachingStore.shared
     @State private var deleteTick = 0
     @State private var wizard: ProgramWizardEntry?
     /// Goal flow: true = new goal, false = edit goal.
@@ -90,7 +89,7 @@ private struct ProgramContent: View {
     private static let visibleCheckIns = 5
 
     private var mode: CoachingMode { CoachingMode.current(profile: profile, collaborative: collaborative) }
-    private var currentKg: Double { trendKg ?? weights.last?.kg ?? profile.weightKg }
+    private var currentKg: Double { coaching.snapshot.trendKg ?? coaching.snapshot.latestScaleKg ?? profile.weightKg }
     private var weeklyCheckIns: [CoachingCheckIn] { checkIns.filter(\.isWeekly) }
 
     private static let cardID = "program-card"
@@ -212,7 +211,7 @@ private struct ProgramContent: View {
             }
         }
         .appForm()
-        .task(id: reloadKey) { reloadTrend() }
+        .task(id: reloadKey) { coaching.refresh() }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .targets:
@@ -245,14 +244,11 @@ private struct ProgramContent: View {
         }
     }
 
-    /// Changes when something the trend depends on changes (check-in, weigh-in, exceptions).
+    /// Changes when something the trend depends on changes; a new weigh-in asks for a refresh itself.
     private var reloadKey: String {
         let checkIn = profile.lastCheckInDate?.timeIntervalSince1970 ?? 0
-        return "\(checkIn)|\(weights.count)|\(weights.last?.kg ?? 0)|\(exceptions.count)|\(profile.calorieTarget)"
-    }
-
-    private func reloadTrend() {
-        trendKg = CoachingService.snapshot(profile: profile, context: modelContext).trendKg
+        let excluded = exceptions.map { "\($0.start.timeIntervalSince1970)-\($0.end.timeIntervalSince1970)" }.joined(separator: ",")
+        return "\(checkIn)|\(excluded)|\(profile.calorieTarget)"
     }
 
     // MARK: - Header & countdown
@@ -585,7 +581,7 @@ private struct ProgramContent: View {
         }
         if segments.isEmpty || segments.last?.goal != profile.goal {
             let start = segments.isEmpty ? profile.createdAt.startOfDay : (rows.last?.date ?? .now.startOfDay)
-            let startKg = segments.isEmpty ? (weights.first?.kg ?? profile.weightKg) : currentKg
+            let startKg = segments.isEmpty ? (coaching.snapshot.scale.first?.value ?? profile.weightKg) : currentKg
             segments.append(ProgramGoalSegment(goal: profile.goal, start: start, end: nil,
                                                startKg: startKg, endKg: nil))
         }

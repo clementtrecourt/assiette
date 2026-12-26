@@ -93,12 +93,14 @@ struct CoachingExceptionEditor: View {
             modelContext.insert(ExceptionPeriod(start: first, end: last, note: trimmed))
         }
         try? modelContext.save()
+        CoachingStore.shared.refresh()
         dismiss()
     }
 
     private func deletePeriod() {
         if let period { modelContext.delete(period) }
         try? modelContext.save()
+        CoachingStore.shared.refresh()
         dismiss()
     }
 }

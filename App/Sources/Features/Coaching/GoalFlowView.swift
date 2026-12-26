@@ -46,7 +46,8 @@ struct GoalFlowView: View {
     private func load() {
         guard !didLoad else { return }
         didLoad = true
-        snapshot = CoachingService.snapshot(profile: profile, context: modelContext)
+        let known = CoachingStore.shared.snapshot
+        snapshot = known.isEmpty ? CoachingService.snapshot(profile: profile, context: modelContext) : known
         goal = isNew ? nil : profile.goal
         let rate = profile.effectiveRatePercent
         ratePercent = rate > 0 ? rate : (profile.goal == .gain ? 0.15 : 0.5)

@@ -737,6 +737,7 @@ enum ProfileBackupService {
         } else if let plan = backup.plan {
             PlanStore.shared.plan = PlanStore.shared.plan.adding(plan)
         }
+        CoachingStore.shared.refresh()
         return result
     }
 
@@ -794,6 +795,7 @@ enum ProfileBackupService {
         UserDefaults.standard.removeObject(forKey: ProgramPreferences.storageKey)
         FoodIconOverrides.shared.removeAll()
         PlanStore.shared.reset()
+        CoachingStore.shared.refresh()
         PhysiquePhotos.erase()
         TrainingWeek.erase()
         HealthImport.disconnect()

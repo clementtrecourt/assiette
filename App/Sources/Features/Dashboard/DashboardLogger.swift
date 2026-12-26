@@ -14,6 +14,8 @@ struct DashboardLogger: View {
     /// Entries of the last 30 days.
     let entries: [JournalEntry]
     let weights: [WeightEntry]
+    /// Changes when a past day does.
+    let pastKcal: Double
     /// Calories left today.
     let left: Double
 
@@ -21,6 +23,7 @@ struct DashboardLogger: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [Row] = []
+    @State private var usualBreakfast: [UsualBreakfast.Food] = []
     /// Foods logged from here since the app came to the front (food id → entry).
     @State private var logged: [String: UUID] = [:]
     /// Hour the foods on screen were chosen for.
@@ -54,10 +57,12 @@ struct DashboardLogger: View {
         }
         .onAppear { if rows.isEmpty { refresh() } }
         .onChange(of: entries.isEmpty) { _, _ in if rows.isEmpty { refresh() } }
+        .onChange(of: pastKcal, initial: true) { _, _ in refreshBreakfast() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, !isTypingFood else { return }
             logged = [:]
             refresh()
+            refreshBreakfast()
         }
         .task {
             // The foods follow the clock while the app stays open, but never move under a finger.
@@ -91,6 +96,12 @@ struct DashboardLogger: View {
         rows = EngineSuggestions.rank(foods.logs, now: DemoSupport.now).prefix(Self.tiles).compactMap { key in
             foods.item(key).map { Row(item: $0, quantities: foods.quantities(key)) }
         }
+    }
+
+    /// Made of past days only.
+    private func refreshBreakfast() {
+        guard Meal.suggested(for: DemoSupport.now) == .breakfast else { return }
+        usualBreakfast = UsualBreakfast.foods(from: entries, today: DemoSupport.now).filter(\.isOn)
     }
 
     private func currentEntry(_ row: Row) -> JournalEntry? {
@@ -194,7 +205,7 @@ struct DashboardLogger: View {
 
     @ViewBuilder
     private var breakfast: some View {
-        let foods = UsualBreakfast.foods(from: entries, today: DemoSupport.now).filter(\.isOn)
+        let foods = usualBreakfast
         if !foods.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Button { appState.tool = .breakfast } label: {

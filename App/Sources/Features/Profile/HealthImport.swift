@@ -238,7 +238,7 @@ struct HealthImportSettings: View {
         .keyboardBar { ProfileKeyboard.dismiss() }
         .navigationTitle("Apple Santé")
         .task(id: "\(healthDays.count)|\(weights.count)|\(profile?.expenditureAnchorKcal ?? 0)") {
-            refreshEstimate()
+            await refreshEstimate()
         }
     }
 
@@ -275,12 +275,12 @@ struct HealthImportSettings: View {
         profile.expenditureAnchorDate = Calendar.current.startOfDay(for: .now)
         try? context.save()
         anchorKcal = nil
-        refreshEstimate()
+        Task { await refreshEstimate() }
     }
 
-    private func refreshEstimate() {
-        guard let profile else { return }
-        let snapshot = CoachingService.snapshot(profile: profile, context: context)
+    private func refreshEstimate() async {
+        guard profile != nil else { return }
+        let snapshot = await CoachingStore.shared.current(context)
         engineExpenditure = snapshot.isEmpty ? nil : snapshot.expenditure
     }
 
@@ -336,6 +336,6 @@ struct HealthImportSettings: View {
         } catch {
             status = error.localizedDescription
         }
-        refreshEstimate()
+        await refreshEstimate()
     }
 }

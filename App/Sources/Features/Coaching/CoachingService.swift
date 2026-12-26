@@ -3,11 +3,13 @@ import SwiftData
 
 /// Everything the dashboard, the program tab and the check-in need from the adaptive engine,
 /// computed from the whole SwiftData history.
-struct CoachingSnapshot {
+struct CoachingSnapshot: Equatable, Sendable {
     /// One result per calendar day, from the first logged day / weigh-in to today.
     var days: [NutritionEngine.DayResult] = []
     /// Logged intake per day (kcal), same indices as `days` (nil = not logged / partial / excluded).
     var intake: [Double?] = []
+    /// Mean scale weight of each day with a weigh-in, oldest first.
+    var scale: [ProgressChartPoint] = []
     /// Expenditure estimate the engine started from.
     var initialExpenditure: Double = 0
     /// Current expenditure estimate (kcal/day).
@@ -86,7 +88,9 @@ enum CoachingService {
 
     // MARK: Snapshot
 
-    static func snapshot(profile: UserProfile, context: ModelContext, today: Date = .now) -> CoachingSnapshot {
+    /// From any thread, with a profile and a context of that thread. The screens go through
+    /// `CoachingStore`, which reads the history in the background.
+    nonisolated static func snapshot(profile: UserProfile, context: ModelContext, today: Date = .now) -> CoachingSnapshot {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: today)
 
@@ -113,24 +117,25 @@ enum CoachingService {
         }
 
         // A special day is barely logged: its estimate stands in for what is missing.
-        for (key, kcal) in PlanStore.shared.plan.specialDays {
+        for (key, kcal) in AssiettePlan.stored().specialDays {
             guard let day = EngineDayKey.date(key), day <= todayStart else { continue }
             intakeByDay[day] = max(Double(kcal), intakeByDay[day] ?? 0)
         }
 
         let initial = profile.initialExpenditure ?? GoalCalculator.targets(for: profile).tdee
         var snapshot = CoachingSnapshot(initialExpenditure: initial, expenditure: initial)
+        let scaleByDay = weightsByDay.mapValues { $0.reduce(0, +) / Double($0.count) }
+        snapshot.scale = scaleByDay.map { ProgressChartPoint(date: $0.key, value: $0.value) }.sorted { $0.date < $1.date }
         let firstDay = (Array(intakeByDay.keys) + Array(weightsByDay.keys)).filter { $0 <= todayStart }.min()
         guard let firstDay else { return snapshot }
 
         var raw: [EngineDay] = []
         var day = firstDay
         while day <= todayStart {
-            let weights = weightsByDay[day]
             raw.append(EngineDay(
                 date: day,
                 intakeKcal: intakeByDay[day],
-                scaleWeightKg: weights.map { $0.reduce(0, +) / Double($0.count) },
+                scaleWeightKg: scaleByDay[day],
                 isPartial: day == todayStart, // today's log is not finished yet
                 isExcluded: exceptions.contains { $0.contains(day) }
             ))

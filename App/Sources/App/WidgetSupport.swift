@@ -38,8 +38,14 @@ enum WidgetInbox {
     }
 }
 
-/// Keeps the widgets up to date. Does nothing in builds without them.
+/// Keeps the widgets up to date. Reads nothing in builds without them.
 struct WidgetFeedModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background { if WidgetFeed.container != nil { WidgetFeedUpdater() } }
+    }
+}
+
+private struct WidgetFeedUpdater: View {
     @Environment(\.weekdayCalorieTargets) private var overrides
     @Query private var entries: [JournalEntry]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
@@ -54,22 +60,18 @@ struct WidgetFeedModifier: ViewModifier {
         let target = profiles.first?.targets(on: .now, overrides: overrides)
         let macros = ([.calories] + Theme.macroOrder).map { String(target?.value($0) ?? 0) }.joined(separator: ",")
         let today = Date.now.startOfDay
-        let eaten = entries.filter { $0.day >= today }.reduce(0) { $0 + $1.nutrients.calories }
+        let eaten = entries.filter { $0.day >= today }.reduce(0) { $0 + $1.per100.calories * $1.grams }
         return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(eaten)|\(macros)|\(EngineDayKey.string(.now))"
     }
 
-    func body(content: Content) -> some View {
-        if WidgetFeed.container == nil {
-            content
-        } else {
-            content.task(id: signature) {
-                // Digits typed one after the other make one update.
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let profile = profiles.first else { return }
-                let feed = await WidgetFeedBuilder.make(profile: profile, entries: entries, overrides: overrides)
-                guard !Task.isCancelled, feed != WidgetFeed.read(), feed.write() else { return }
-                WidgetCenter.shared.reloadAllTimelines()
-            }
+    var body: some View {
+        Color.clear.task(id: signature) {
+            // Digits typed one after the other make one update.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let profile = profiles.first else { return }
+            let feed = await WidgetFeedBuilder.make(profile: profile, entries: entries, overrides: overrides)
+            guard !Task.isCancelled, feed != WidgetFeed.read(), feed.write() else { return }
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 }

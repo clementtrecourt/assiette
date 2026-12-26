@@ -27,6 +27,25 @@ final class RegressionTests: XCTestCase {
                                         configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
     }
 
+    // MARK: The engine
+
+    /// Accueil does not run the engine again when food is logged today.
+    func testTodaysFoodDoesNotChangeTheEngine() throws {
+        let context = try store(), today = Date.now.startOfDay
+        let profile = UserProfile.current(in: context)
+        let food = FoodItem(source: .custom, ref: "a", name: "Riz", per100: NutrientValues([.calories: 130]))
+        for offset in 1...20 {
+            context.insert(JournalEntry(item: food, grams: 1800, day: today.adding(days: -offset), meal: .lunch))
+            context.insert(WeightEntry(date: today.adding(days: -offset).addingTimeInterval(7 * 3600), kg: 75 + Double(offset % 3) / 10))
+        }
+        let before = CoachingService.snapshot(profile: profile, context: context)
+        context.insert(JournalEntry(item: food, grams: 900, day: today, meal: .lunch))
+        XCTAssertEqual(CoachingService.snapshot(profile: profile, context: context), before)
+        XCTAssertEqual(before.scale.count, 20)
+        context.insert(JournalEntry(item: food, grams: 900, day: today.adding(days: -1), meal: .dinner))
+        XCTAssertNotEqual(CoachingService.snapshot(profile: profile, context: context), before)
+    }
+
     // MARK: The right day
 
     func testFoodGoesToTodayAfterMidnightAndFromTheOtherTabs() throws {
