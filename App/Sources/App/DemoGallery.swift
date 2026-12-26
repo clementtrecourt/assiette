@@ -29,6 +29,7 @@ struct DemoGallery: View {
     @Environment(AppState.self) private var appState
     @State private var page: Page?
     @State private var path: [Int] = []
+    @State private var showsSheet = false
 
     var body: some View {
         ZStack {
@@ -51,7 +52,7 @@ struct DemoGallery: View {
                     .navigationDestination(for: Int.self) { _ in view.toolbar(.visible, for: .navigationBar) }
             }
         case .sheet(let view):
-            Theme.background.sheet(isPresented: .constant(true)) { view }
+            Theme.background.sheet(isPresented: $showsSheet) { view }
         }
     }
 
@@ -69,6 +70,7 @@ struct DemoGallery: View {
             path = []
             try? await Task.sleep(for: .milliseconds(100))
             if case .pushed = page.content { path = [0] }
+            if case .sheet = page.content { showsSheet = true }
             var wait = 1.8
             if case .app(let arguments) = page.content { wait = arguments.count > 1 ? 4.5 : 2.2 }
             try? await Task.sleep(for: .seconds(wait))
@@ -94,6 +96,10 @@ struct DemoGallery: View {
         appState.keypad = nil
         appState.undo = nil
         SlideCoverMotion.endEditing()
+        if showsSheet {
+            showsSheet = false
+            try? await Task.sleep(for: .milliseconds(700))
+        }
         try? await Task.sleep(for: .milliseconds(300))
         Self.root?.dismiss(animated: false)
         page = nil
