@@ -1,4 +1,6 @@
 name: Build IPA
+# Tells manual runs apart: `gh workflow run` does not return an id.
+run-name: "Build IPA ${{ inputs.job }} ${{ inputs.shots }} ${{ inputs.runner }}"
 
 on:
   push:
