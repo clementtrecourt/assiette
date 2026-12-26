@@ -84,12 +84,14 @@ final class AppState {
         }
     }
 
+    @MainActor
     func openKeypad(_ session: KeypadSession) {
         closeKeypad()
         withAnimation(.quick) { keypad = session }
     }
 
     /// Closes without running `onClose`, which stands for the user pressing the close key.
+    @MainActor
     func closeKeypad() {
         guard let closing = keypad else { return }
         KeypadWriter.flush()
