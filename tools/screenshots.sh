@@ -9,12 +9,14 @@ xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b
 xcrun simctl ui "$SIM" appearance dark || true
 xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 xcrun simctl install "$SIM" "$APP"
+FR=(-AppleLanguages "(fr)" -AppleLocale fr_FR)
 picture() { xcrun simctl io "$SIM" screenshot --type=png "$OUT/$1.png" >/dev/null 2>&1; }
 
 DOCS="$(xcrun simctl get_app_container "$SIM" "$BID" data)/Documents"
 mkdir -p "$DOCS"; rm -f "$DOCS/shown.txt"
-xcrun simctl launch "$SIM" "$BID" -demo -gallery "${SHOTS:-.}" >/dev/null
+xcrun simctl launch "$SIM" "$BID" "${FR[@]}" -demo -gallery "${SHOTS:-.}" >/dev/null
 last=""; SECONDS=0; idle=0
 while :; do
   name="$(cat "$DOCS/shown.txt" 2>/dev/null || true)"
@@ -33,7 +35,7 @@ shot() { # name, args...
   local name="$1"; shift
   [[ "$name" =~ ${SHOTS:-.} ]] || return 0
   xcrun simctl terminate "$SIM" "$BID" 2>/dev/null || true
-  xcrun simctl launch "$SIM" "$BID" -demo "$@" >/dev/null
+  xcrun simctl launch "$SIM" "$BID" "${FR[@]}" -demo "$@" >/dev/null
   sleep "${WAIT:-10}"
   # A slow machine is still black after the wait: such a picture is tiny.
   local try
@@ -52,7 +54,8 @@ shot 34-speciale-semaine -startTab progress -startTool week -specialDay
 shot 34-speciale-accueil -startTab progress -specialDay
 # Last: removes today's weigh-in and meals from the demo data.
 shot 35-matin -startTab progress -morning
-if [[ -z "${SHOTS:-}" ]]; then
+# Not a picture: a real first launch, without demo data.
+if [[ 00-premier-lancement =~ ${SHOTS:-.} ]]; then
   xcrun simctl uninstall "$SIM" "$BID"
   xcrun simctl install "$SIM" "$APP"
   xcrun simctl launch "$SIM" "$BID" >/dev/null; sleep 8
