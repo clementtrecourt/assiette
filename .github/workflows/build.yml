@@ -18,7 +18,7 @@ on:
         default: ""
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.job || 'all' }}-${{ inputs.runner || 'default' }}
+  group: build-${{ github.ref }}-${{ inputs.job || 'all' }}-${{ inputs.runner || 'default' }}-${{ inputs.shots }}
   cancel-in-progress: true
 
 env:
@@ -142,7 +142,7 @@ jobs:
           mkdir -p build
           xcodebuild build -project Assiette.xcodeproj -scheme Assiette -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/test \
-            ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/simulator.log | xcbeautify --renderer github-actions
 
       - name: Simulator screenshots

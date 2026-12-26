@@ -12,12 +12,17 @@ import SwiftUI
 ///   -startTool <name>     solver | week | roadmap | …         (any `AppTool`)
 ///   -specialDay           make today a special day
 ///   -updateBanner         show the "new version" banner with a fake build
+///   -gallery <regex>      walk through every screen in one launch (see `DemoGallery`)
 enum DemoSupport {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     static var isDemo: Bool { arguments.contains("-demo") }
 
+    /// Arguments of the screen shown by `DemoGallery`, in place of the launch ones.
+    static var overrides: [String: String] = [:]
+
     static func value(after flag: String) -> String? {
+        if let value = overrides[flag] { return value }
         guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
         return arguments[i + 1]
     }
@@ -44,6 +49,8 @@ enum DemoSupport {
         case "weight": .weightTrend
         case "goal": .goal
         case "balance": .energyBalance
+        case "nutrients": .nutrients
+        case "weights": .weights
         default: nil
         }
     }

@@ -117,7 +117,7 @@ struct AssietteApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .modifier(NutritionSyncModifier())
                 .modifier(HealthSyncModifier())
                 .modifier(WidgetFeedModifier())
@@ -129,6 +129,15 @@ struct AssietteApp: App {
         }
         .modelContainer(AssietteStore.container)
         .backgroundTask(.appRefresh(NutritionSync.refreshTaskID)) { await NutritionSync.backgroundRefresh() }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if DemoGallery.pattern != nil { DemoGallery() } else { RootView() }
+        #else
+        RootView()
+        #endif
     }
 }
 

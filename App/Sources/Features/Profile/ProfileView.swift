@@ -15,19 +15,8 @@ struct ProfileView: View {
                 if let profile = profiles.first {
                     ProfileHome(profile: profile)
                         .navigationDestination(for: ProfilePage.self) { page in
-                            Group {
-                                switch page {
-                                case .foods:
-                                    CustomFoodsListView(pickContext: nil)
-                                case .about:
-                                    ProfileAboutView()
-                                case .dashboard, .journal:
-                                    ProfileFeatureSettingsView(page: page)
-                                default:
-                                    ProfileSettingsForm(profile: profile, page: page)
-                                }
-                            }
-                            .toolbar(.visible, for: .navigationBar)
+                            ProfilePageView(profile: profile, page: page)
+                                .toolbar(.visible, for: .navigationBar)
                         }
                 } else {
                     ProgressView()
@@ -56,6 +45,21 @@ enum ProfilePage: Hashable {
         case .foods: "Aliments et recettes"
         case .data: "Données"
         case .about: "À propos"
+        }
+    }
+}
+
+/// One settings page.
+struct ProfilePageView: View {
+    let profile: UserProfile
+    let page: ProfilePage
+
+    var body: some View {
+        switch page {
+        case .foods: CustomFoodsListView(pickContext: nil)
+        case .about: ProfileAboutView()
+        case .dashboard, .journal: ProfileFeatureSettingsView(page: page)
+        case .account, .program, .data: ProfileSettingsForm(profile: profile, page: page)
         }
     }
 }
