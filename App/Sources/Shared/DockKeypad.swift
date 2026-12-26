@@ -54,7 +54,8 @@ struct UndoNotice: Identifiable {
 /// "Riz cuit noté · 611 kcal   Annuler", above the search bar for a few seconds.
 struct UndoStrip: View {
     @Binding var notice: UndoNotice?
-    private static let duration = 8.0
+    /// Longer for the robot, whose machine may need that long to find the button.
+    private static let duration = DemoSupport.isThrowaway ? 60.0 : 8.0
 
     var body: some View {
         if let notice {

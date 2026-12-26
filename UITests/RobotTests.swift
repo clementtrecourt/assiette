@@ -235,11 +235,6 @@ final class LibraryRobot: RobotCase {
         tap("Aliments et recettes")
     }
 
-    private func type(_ text: String, in field: XCUIElement, _ what: String) {
-        tap(field, what)
-        field.typeText(text)
-    }
-
     func testFoodCreatedWithACommaThenCorrectedIsLoggedRight() {
         openFoods()
         tap("Ajouter")
@@ -247,7 +242,9 @@ final class LibraryRobot: RobotCase {
         for _ in 0..<30 where !app.keyboards.firstMatch.exists { usleep(200_000) }
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the name is not ready to type")
         app.typeText("Robot")
-        type("250,5", in: app.textFields["Calories"], "Calories")
+        // Name, brand, barcode, then the calories, without looking for the field behind the keyboard.
+        for _ in 0..<3 { tap("Suivant") }
+        app.typeText("250,5")
         tap("Suivant")
         app.typeText("30")
         tap("Enregistrer")
