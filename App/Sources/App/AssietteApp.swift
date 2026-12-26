@@ -262,6 +262,9 @@ struct RootView: View {
             guard !didSetUpDemo else { return }
             didSetUpDemo = true
             await DemoSupport.seedIfNeeded(modelContext)
+            #if PERF
+            await PerfBench.runIfAsked(appState, modelContext)
+            #endif
             collectWidgetLogs()
             if let tab = DemoSupport.startTab {
                 appState.selectedTab = tab
