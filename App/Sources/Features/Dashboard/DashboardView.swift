@@ -16,7 +16,8 @@ struct DashboardView: View {
                 .navigationTitle("Accueil")
                 .toolbar(.hidden, for: .navigationBar)
         }
-        .onChange(of: path.isEmpty) { _, isEmpty in
+        // From the start: a new page must not inherit the hidden bar of the one it replaces.
+        .onChange(of: path.isEmpty, initial: true) { _, isEmpty in
             // Detail screens hide the floating search bar (RootView), as on the reference.
             appState.dashboardDetailShown = !isEmpty
         }
