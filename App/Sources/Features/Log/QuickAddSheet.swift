@@ -422,40 +422,17 @@ struct QuickAddSheet: View {
     // MARK: - Bottom bar (kept above the keyboard)
 
     private var bottomBar: some View {
-        VStack(spacing: 8) {
-            VStack(spacing: 8) {
-                Button {
-                    if let nextField { focus = nextField } else { save(continuing: true) }
-                } label: {
-                    // MF: 18 pt labels ("Quick Add" 87 pt wide).
-                    Text(nextField == nil ? "Ajouter et continuer" : "Suivant")
-                        .font(Theme.font(18, .regular, relativeTo: .body))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 58)
-                        .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                // Always lit like the reference; an empty form just focuses the energy field.
-
-                Button {
-                    save(continuing: false)
-                } label: {
-                    Text("Ajouter au journal")
-                        .font(Theme.font(18, .medium, relativeTo: .body))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.onAccent)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 58)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                // Always lit like the reference; an empty form just focuses the energy field.
+        // Side by side: stacked, they hid half of the macro fields above the keyboard.
+        // Always lit like the reference; an empty form just focuses the energy field.
+        HStack(spacing: 10) {
+            Button(nextField == nil ? "Continuer" : "Suivant") {
+                if let nextField { focus = nextField } else { save(continuing: true) }
             }
+            .buttonStyle(AppButtonStyle(kind: .secondary, size: .large))
+            .accessibilityLabel(nextField == nil ? "Ajouter et continuer" : "Champ suivant")
+            Button("Ajouter") { save(continuing: false) }
+                .buttonStyle(AppButtonStyle(size: .large))
+                .accessibilityLabel("Ajouter au journal")
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
