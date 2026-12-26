@@ -70,7 +70,7 @@ struct CoachingExceptionEditor: View {
             }
             .task {
                 try? await Task.sleep(for: .milliseconds(450))
-                noteFocused = true
+                await openKeyboard { noteFocused = true } isUp: { noteFocused }
             }
             .confirmationDialog("Supprimer cette exception ?", isPresented: $showDeleteConfirm,
                                 titleVisibility: .visible) {

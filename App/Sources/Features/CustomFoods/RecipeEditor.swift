@@ -107,7 +107,7 @@ struct RecipeEditor: View {
                 // Keyboard first: a new recipe starts with its name.
                 guard !isEditing, name.isEmpty else { return }
                 await SlideCoverMotion.untilSettled(slideCover)
-                focused = .name
+                await openKeyboard { focused = .name } isUp: { focused != nil }
             }
             .slideCover(isPresented: $showPicker) {
                 RecipeIngredientPicker(excludedID: recipe?.id) { ingredient in
@@ -398,7 +398,7 @@ private struct RecipeIngredientPicker: View {
             .toolbar { EditorToolbar(cancelTitle: "Fermer", onCancel: { dismiss() }) }
             .task {
                 await SlideCoverMotion.untilSettled(slideCover)
-                isSearchFocused = true
+                await openKeyboard { isSearchFocused = true } isUp: { isSearchFocused }
             }
             .task(id: trimmedQuery) {
                 await runSearch(trimmedQuery)
@@ -537,7 +537,7 @@ private struct RecipeIngredientAmountView: View {
         .toolbar {
             EditorToolbar(saveTitle: confirmTitle, canSave: grams != nil, onCancel: showsCancel ? { dismiss() } : nil, onSave: confirm)
         }
-        .onAppear { fieldFocused = true }
+        .task { await openKeyboard { fieldFocused = true } isUp: { fieldFocused } }
     }
 
     private var chipsRow: some View {

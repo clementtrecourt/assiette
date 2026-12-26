@@ -222,7 +222,7 @@ struct FoodSearchView: View {
         .task {
             // Keyboard first: the field is focused as soon as the page is in place.
             await SlideCoverMotion.untilSettled(slideCover)
-            isSearchFocused = true
+            await focusSearch()
         }
         .onChange(of: initialContext) { _, newValue in context = newValue }
         .onChange(of: returns) { _, _ in
@@ -765,6 +765,7 @@ struct FoodSearchView: View {
         let context = modelContext
         let id = QuickLog.add(item, grams: grams, at: self.context, in: context)
         logged[item.id] = id
+        let typed = query, wasTyping = isSearchFocused
         query = ""
         isSearchFocused = false
         withAnimation(.quick) {
@@ -772,6 +773,10 @@ struct FoodSearchView: View {
                 QuickLog.delete([id], in: context)
                 logged[item.id] = nil
                 keypad = nil
+                // Back to the search as it was, unless another one has begun.
+                guard query.isEmpty, !typed.isEmpty else { return }
+                query = typed
+                if wasTyping { refocus() }
             }
             // A quick add has no weight to correct.
             keypad = item.source == .quickAdd ? nil : KeypadSession.grams(id: "food:\(item.id)", name: item.name, unit: item.unitSymbol,
@@ -786,8 +791,13 @@ struct FoodSearchView: View {
     private func refocus() {
         Task {
             try? await Task.sleep(for: .milliseconds(80))
-            isSearchFocused = true
+            await focusSearch()
         }
+    }
+
+    /// Unless the keypad or a page has taken over in the meantime.
+    private func focusSearch() async {
+        await openKeyboard { isSearchFocused = true } isUp: { isSearchFocused || keypad != nil || activeSheet != nil }
     }
 
     private func finishAfterLogging() {

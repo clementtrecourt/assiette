@@ -1680,12 +1680,7 @@ struct ScanManualEntrySheet: View {
             .appForm()
             .navigationTitle("Saisir un code")
             .toolbar { EditorToolbar(saveTitle: "Rechercher", canSave: isValid, onCancel: { dismiss() }, onSave: submit) }
-            .onAppear { isFocused = true }
-            .task {
-                // Sheets can drop the focus requested during the presentation animation.
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                isFocused = true
-            }
+            .task { await openKeyboard { isFocused = true } isUp: { isFocused } }
         }
         .appSheet([.medium, .large], background: Theme.background)
     }

@@ -214,7 +214,7 @@ struct QuickAddSheet: View {
         .task {
             // Keyboard first. The energy follows from the macros, so typing starts with them.
             await SlideCoverMotion.untilSettled(slideCover)
-            if focus == nil { focus = caloriesText.isEmpty ? .carbs : .calories }
+            await openKeyboard { focus = caloriesText.isEmpty ? .carbs : .calories } isUp: { focus != nil }
         }
     }
 

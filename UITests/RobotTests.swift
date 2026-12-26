@@ -86,7 +86,8 @@ final class JournalRobot: RobotCase {
         tap(add)
         see(app.buttons["Retirer \(name)"], "the row ticked")
         tap("Annuler")
-        see(app.buttons["Noter \(name)"], "the row free again")
+        see(app.buttons["Noter \(name)"], "the row free again, the search as it was")
+        see(app.keyboards.firstMatch, "the keyboard with it")
         tap(app.buttons["Noter \(name)"])
         tap("Terminé")
         tab("Journal")
@@ -122,7 +123,7 @@ final class JournalRobot: RobotCase {
         see(app.buttons["Repas : \(meal)"], "the header with \(meal)")
         // Scrolls the part above the keypad.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
-        see(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Repas : '", meal)).firstMatch, "\(meal) on the quantity screen")
+        see(app.staticTexts[meal], "\(meal) on the quantity screen")
     }
 
     func testAddingFromAccueilGoesToTodayWhateverTheJournalShows() {

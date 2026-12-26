@@ -466,3 +466,14 @@ extension View {
         modifier(KeyboardBar(onNext: onNext, doneTitle: doneTitle, onDone: onDone))
     }
 }
+
+/// The keyboard that comes up by itself. iOS drops the request, without a word, when the field is
+/// not ready to take it (a page still settling on a busy phone): asks again until it is taken.
+@MainActor
+func openKeyboard(_ request: () -> Void, isUp: () -> Bool) async {
+    for _ in 0..<8 {
+        if isUp() || Task.isCancelled { return }
+        request()
+        try? await Task.sleep(for: .milliseconds(250))
+    }
+}

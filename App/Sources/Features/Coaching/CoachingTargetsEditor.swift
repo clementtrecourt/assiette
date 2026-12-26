@@ -76,7 +76,7 @@ struct CoachingTargetsEditor: View {
             .onChange(of: fatText) { stopAutoSplit(.fat) }
             .task {
                 try? await Task.sleep(for: .milliseconds(450))
-                focus = .calories
+                await openKeyboard { focus = .calories } isUp: { focus != nil }
             }
         }
         .appSheet([.large], background: Theme.background)

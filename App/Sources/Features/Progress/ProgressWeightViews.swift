@@ -40,13 +40,7 @@ struct ProgressAddWeightSheet: View {
             .appForm()
             .navigationTitle("Nouvelle pesée")
             .toolbar { EditorToolbar(canSave: parsedKg != nil, onCancel: { dismiss() }, onSave: save) }
-            .onAppear { fieldFocused = true }
-            .task {
-                // Fallback: inside a Form in a sheet, the field may not be in the window yet
-                // at onAppear; retry once the presentation has settled (keyboard first).
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                if !fieldFocused { fieldFocused = true }
-            }
+            .task { await openKeyboard { fieldFocused = true } isUp: { fieldFocused } }
         }
         .appSheet([.medium, .large], background: Theme.background)
     }

@@ -160,7 +160,7 @@ struct CustomFoodEditor: View {
                 // Keyboard first: a new food starts with its name.
                 guard !isEditing, name.isEmpty else { return }
                 await SlideCoverMotion.untilSettled(slideCover)
-                focused = .name
+                await openKeyboard { focused = .name } isUp: { focused != nil }
             }
             .onChange(of: basis) { oldValue, newValue in
                 convertTexts(from: oldValue, to: newValue)

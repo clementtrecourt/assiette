@@ -82,7 +82,7 @@ struct PhysiqueView: View {
         }
         .task {
             await SlideCoverMotion.untilSettled(slideCover)
-            if store.plan.waists.contains(where: { $0.day == today }) == false { isFocused = true }
+            if store.plan.waists.contains(where: { $0.day == today }) == false { await openKeyboard { isFocused = true } isUp: { isFocused } }
         }
         .onChange(of: libraryItem) { _, item in
             guard let item else { return }

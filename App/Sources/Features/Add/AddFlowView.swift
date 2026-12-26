@@ -535,7 +535,7 @@ struct AddWaterSheet: View {
             }
             .task {
                 try? await Task.sleep(for: .milliseconds(50))
-                amountFocused = true
+                await openKeyboard { amountFocused = true } isUp: { amountFocused }
             }
         }
         .appSheet([.medium, .large], background: Theme.background)

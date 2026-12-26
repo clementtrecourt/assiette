@@ -113,6 +113,14 @@ enum DemoSupport {
     ]
 
     @MainActor
+    private static func clearToday(_ context: ModelContext) {
+        let today = Date.now.startOfDay
+        for weight in (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [] where weight.date >= today { context.delete(weight) }
+        for entry in (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? [] where entry.day >= today { context.delete(entry) }
+        try? context.save()
+    }
+
+    @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         guard isDemo else { return }
         // The plan is kept between launches: without the argument the day is a normal one again.
@@ -120,12 +128,8 @@ enum DemoSupport {
         if isSpecial || !PlanStore.shared.plan.specialDays.isEmpty {
             SpecialDays.set(isSpecial ? EngineSpecialDay.defaultKcal : nil, on: .now, profile: UserProfile.current(in: context))
         }
-        if isMorning {
-            let today = Date.now.startOfDay
-            for weight in (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [] where weight.date >= today { context.delete(weight) }
-            for entry in (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? [] where entry.day >= today { context.delete(entry) }
-            try? context.save()
-        }
+        // After the seeding below: the first launch must be a morning too.
+        defer { if isMorning { clearToday(context) } }
         let existing = (try? context.fetchCount(FetchDescriptor<JournalEntry>())) ?? 0
         guard existing == 0 else { return }
 

@@ -260,7 +260,7 @@ struct ToolFoodPicker: View {
         .appSheet([.large], background: Theme.background)
         .task {
             try? await Task.sleep(for: .milliseconds(400))
-            isFocused = true
+            await openKeyboard { isFocused = true } isUp: { isFocused }
         }
         .task(id: query) {
             guard !query.isEmpty else { results = []; return }
