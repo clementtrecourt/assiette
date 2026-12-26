@@ -228,7 +228,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: before.app
-          key: bench-${{ runner.arch }}-${{ steps.base.outputs.sha }}
+          key: bench2-${{ runner.arch }}-${{ steps.base.outputs.sha }}
 
       - name: Build both
         run: |
@@ -240,10 +240,17 @@ jobs:
               ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=PERF \
               2>&1 | tee "$2.log" | xcbeautify --renderer github-actions)
           }
-          release "$PWD" "$PWD/build/after"
+          # Each build reads the database made by its own tool: the format may differ. Made while the
+          # other build compiles.
           if [ ! -d before.app ]; then
             git worktree add --detach ../before "${{ steps.base.outputs.sha }}"
-            cp data/foods.sqlite ../before/App/Resources/foods.sqlite
+            (mkdir -p ../raw && curl -fsSL "$DATASET_URL" -o ../raw/dataset.zip && unzip -o -q ../raw/dataset.zip -d ../raw \
+              && cd ../before && python3 -I tools/build_db.py ../raw/opennutrition_foods.tsv App/Resources/foods.sqlite) > build/database.log 2>&1 &
+            database=$!
+          fi
+          release "$PWD" "$PWD/build/after"
+          if [ ! -d before.app ]; then
+            wait $database || { cat build/database.log; exit 1; }
             (cd ../before && xcodegen generate)
             release "$PWD/../before" "$PWD/build/before"
             cp -R build/before/Build/Products/Release-iphonesimulator/Assiette.app before.app

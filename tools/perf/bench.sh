@@ -21,7 +21,8 @@ play() {
   if [ -n "$result" ]; then cp "$data/Documents/bench.json" "$out/$result.json"; fi
 }
 
-play "$before" seed
+play "$before" seed seed
+cat "$out/seed.json"
 # The first launch after an install pays for the system's own caches.
 play "$before" launch; play "$after" launch
 for round in 1 2 3; do

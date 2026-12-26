@@ -154,6 +154,8 @@ enum PerfBench {
         }
         let foods = ["poulet", "riz", "oeuf", "banane", "pain", "skyr", "saumon", "avoine", "pomme", "fromage"]
             .flatMap { FoodDatabase.shared.search($0, limit: 8).map(\.item) }
+        // Without foods the journal stays empty and every number is worthless.
+        guard foods.count >= 40 else { exit(1) }
         for offset in 0..<33 {
             let day = today.adding(days: -offset)
             for (index, hour) in [7, 7, 8, 10, 12, 12, 13, 16, 20, 20].enumerated() where !foods.isEmpty {
@@ -173,6 +175,8 @@ enum PerfBench {
         for day in 1...7 { WeekdayCalorieTargets.set(2500 + day * 20, forISOWeekday: day) }
         try? context.save()
         UserDefaults.standard.synchronize()
+        let entries = (try? context.fetchCount(FetchDescriptor<JournalEntry>())) ?? 0
+        try? "{\"entries\": \(entries)}".write(to: URL.documentsDirectory.appending(path: "bench.json"), atomically: true, encoding: .utf8)
     }
 
     // MARK: Tools

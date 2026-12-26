@@ -20,9 +20,10 @@ def load(folder, side):
 before, after = load(sys.argv[1], "before"), load(sys.argv[1], "after")
 print("| Gesture | n | longest block, ms | main thread busy, ms | frozen, ms |")
 print("|---|---|---|---|---|")
-for name in before:
-    if name not in after:
-        continue
+missing = sorted(set(before) ^ set(after))
+if missing:
+    sys.exit(f"steps on one side only, the two builds did not do the same: {missing}")
+for name in sorted(before):
     cells = []
     for measure in ("ms", "busy", "frozen"):
         a, b = (statistics.median(side[name][measure]) for side in (before, after))
