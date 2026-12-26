@@ -39,6 +39,8 @@ struct AddEntrySheet: View {
     /// Replaced when "Modifier" corrects the food from here.
     @State private var item: FoodItem
     @State private var isCorrected = false
+    /// Set by the first tap: a second one may already be on its way when the page starts to leave.
+    @State private var isSaved = false
     private let entry: JournalEntry?
     private let onLogged: (() -> Void)?
     /// Embedded in the add flow panel: back chevron instead of a sheet (nil = sheet).
@@ -817,7 +819,8 @@ struct AddEntrySheet: View {
     /// Logs (or updates) the entry. "Ajouter et continuer" only closes this sheet, without
     /// `onLogged`, so the caller (search) stays open to add more.
     private func save(andContinue: Bool) {
-        guard let grams else { return }
+        guard let grams, !isSaved else { return }
+        isSaved = true
         if let entry {
             entry.grams = grams
             entry.meal = meal
@@ -882,7 +885,8 @@ struct AddEntrySheet: View {
             showCustomEditor = true
             return
         }
-        guard let grams else { return }
+        guard let grams, !isSaved else { return }
+        isSaved = true
         let context = modelContext
         let copy = JournalEntry(item: item, grams: grams, day: time.startOfDay, meal: meal, at: time.addingTimeInterval(1))
         let id = copy.id
@@ -894,7 +898,8 @@ struct AddEntrySheet: View {
     }
 
     private func deleteEntry() {
-        guard let entry else { return }
+        guard let entry, !isSaved else { return }
+        isSaved = true
         appState.undo = QuickLog.remove(entry, in: modelContext)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         close()

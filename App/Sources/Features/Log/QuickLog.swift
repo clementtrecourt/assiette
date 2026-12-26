@@ -26,7 +26,7 @@ enum QuickLog {
         let item = entry.item, grams = entry.grams, day = entry.day, meal = entry.meal, time = entry.createdAt
         context.delete(entry)
         try? context.save()
-        return UndoNotice(text: "\(item.name) supprimé") {
+        return UndoNotice(text: "Supprimé : \(item.name)") {
             context.insert(JournalEntry(item: item, grams: grams, day: day, meal: meal, at: time))
             try? context.save()
         }

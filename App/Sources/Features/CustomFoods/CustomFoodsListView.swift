@@ -291,7 +291,7 @@ struct CustomFoodsListView: View {
         withAnimation {
             context.delete(food)
             try? context.save()
-            undo = UndoNotice(text: "\(copy.name) supprimé") {
+            undo = UndoNotice(text: "Supprimé : \(copy.name)") {
                 context.insert(copy)
                 try? context.save()
             }

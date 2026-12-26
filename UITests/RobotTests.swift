@@ -117,7 +117,8 @@ final class JournalRobot: RobotCase {
         tap(current, "meal menu")
         tap(meal)
         see(app.buttons["Repas : \(meal)"], "the header with \(meal)")
-        for _ in 0..<3 where !app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Repas : '", meal)).firstMatch.exists { app.swipeUp() }
+        // Scrolls the part above the keypad.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
         see(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Repas : '", meal)).firstMatch, "\(meal) on the quantity screen")
     }
 
@@ -303,8 +304,8 @@ final class LibraryRobot: RobotCase {
         tap(element(startingWith: "Pesée"), "Pesée")
         let field = app.textFields["Poids"]
         see(field, "the weight")
-        tap(field, "the weight")
-        field.typeText("77,75")
+        for _ in 0..<30 where !app.keyboards.firstMatch.exists { usleep(200_000) }
+        app.typeText("77,75")
         XCTAssertEqual(field.value as? String, "77,75", "typing replaces the number already there")
         tap("Enregistrer")
         gone(field, "the sheet")

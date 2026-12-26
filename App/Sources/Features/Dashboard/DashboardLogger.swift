@@ -202,6 +202,8 @@ struct DashboardLogger: View {
                 .buttonStyle(.plain)
                 Button("Noter · \(Formatters.kcal(foods.reduce(0) { $0 + $1.kcal }))") {
                     let context = modelContext
+                    // Two quick taps: the second comes before this card has left the screen.
+                    guard UsualBreakfast.isStillPending(in: context) else { return }
                     let ids = UsualBreakfast.log(foods, in: context)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     withAnimation(.quick) {

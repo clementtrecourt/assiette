@@ -32,6 +32,12 @@ enum UsualBreakfast {
             && !entries.contains { $0.day.startOfDay == now.startOfDay && $0.meal == .breakfast }
     }
 
+    /// Same question, asked to the store itself rather than to what is on screen.
+    static func isStillPending(in context: ModelContext, now: Date = DemoSupport.now) -> Bool {
+        let today = now.startOfDay
+        return isPending((try? context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= today }))) ?? [], now: now)
+    }
+
     /// Returns the ids of the new entries, for the undo.
     @discardableResult
     static func log(_ foods: [Food], in context: ModelContext) -> [UUID] {
@@ -49,6 +55,8 @@ struct BreakfastView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var entries: [JournalEntry]
     @State private var foods: [UsualBreakfast.Food] = []
+    /// Set by the first tap: a second one may already be on its way when the page starts to leave.
+    @State private var isSaved = false
 
     init() {
         let start = Date.now.startOfDay.adding(days: -21)
@@ -70,6 +78,8 @@ struct BreakfastView: View {
             PinnedButton(title: selected.isEmpty ? "Choisissez un aliment"
                        : "Noter \(ProfileBackup.plural(selected.count, "aliment", "aliments")) · \(Formatters.kcal(selected.reduce(0) { $0 + $1.kcal }))",
                        isEnabled: !selected.isEmpty) {
+                guard !isSaved else { return }
+                isSaved = true
                 UsualBreakfast.log(selected, in: modelContext)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 dismiss()

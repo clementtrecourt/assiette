@@ -58,6 +58,8 @@ struct QuickAddSheet: View {
     @State private var alcoholText = ""
     /// Confirmation of the last "Ajouter et continuer".
     @State private var lastAdded: String?
+    /// Set by the first tap: a second one may already be on its way when the page starts to leave.
+    @State private var isSaved = false
     @FocusState private var focus: QuickAddField?
     /// Latest quick adds, to log one again in one tap.
     @Query private var recentAdds: [JournalEntry]
@@ -259,6 +261,8 @@ struct QuickAddSheet: View {
     }
 
     private func again(_ entry: JournalEntry) {
+        guard !isSaved else { return }
+        isSaved = true
         QuickLog.add(entry.item, grams: entry.grams, at: context, in: modelContext)
         close()
     }
@@ -451,6 +455,8 @@ struct QuickAddSheet: View {
             focus = .calories
             return
         }
+        guard !isSaved else { return }
+        isSaved = !continuing
         var values = NutrientValues([.calories: energy])
         if let carbs { values[.carbohydrates] = carbs }
         if let protein { values[.protein] = protein }

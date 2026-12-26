@@ -18,6 +18,8 @@ struct SolverView: View {
     @State private var choices: [Choice] = []
     @State private var isPicking = false
     @State private var didLoad = false
+    /// Set by the first tap: a second one may already be on its way when the page starts to leave.
+    @State private var isSaved = false
 
     init() {
         let start = Date.now.startOfDay.adding(days: -30)
@@ -179,6 +181,8 @@ struct SolverView: View {
     }
 
     private func log() {
+        guard !isSaved else { return }
+        isSaved = true
         for choice in choices where choice.food.grams > 0 {
             modelContext.insert(JournalEntry(item: choice.item, grams: choice.food.grams, day: .now, meal: .suggested()))
         }
