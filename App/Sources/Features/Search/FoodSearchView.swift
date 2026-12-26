@@ -1,10 +1,11 @@
+import Observation
 import SwiftData
 import SwiftUI
 import UIKit
 
 /// Search mode of the add flow: search the OpenNutrition database (French words are
 /// translated) and the user's own foods. With an empty query: Favoris (one tap logs),
-/// "Souvent à 9 h" (foods usually logged around this hour) and Récents.
+/// "Choix de 09:00" (foods usually logged around this hour) and Derniers.
 /// Tapping a row opens the quantity sheet (`AddEntrySheet`); the round "+" logs the usual quantity
 /// at once and leaves the keypad ready to correct it. The page stays open for the next food.
 ///
@@ -22,40 +23,20 @@ struct FoodSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.slideCover) private var slideCover
 
-    @Query(sort: \FavoriteFood.createdAt, order: .reverse) private var favorites: [FavoriteFood]
-    @Query(FoodSearchView.recentDescriptor) private var recentEntries: [JournalEntry]
     /// Bumped by the add flow after "Continuer": empties the field for the next food.
     private let restarts: Int
     /// Bumped when the quantity screen is left without logging: the keyboard comes back if it was up.
     private let returns: Int
-    /// Entries of the last 30 days, for "Souvent à 9 h".
-    @Query private var monthEntries: [JournalEntry]
-    @Query(sort: \CustomFood.name) private var customFoods: [CustomFood]
 
     private let initialContext: LogContext
     @State private var context: LogContext
-    @State private var query = ""
-    @State private var filter: SearchKindFilter = .all
-    /// Database results, already converted to `FoodItem` off the main thread.
-    @State private var results: [FoodItem] = []
-    /// "Mes aliments" matches of `searchedText`, published together with `results` so the two
-    /// sections never update at different times while typing.
-    @State private var customResults: [CustomFood] = []
-    @State private var searchedText = ""
-    /// Bumped on every published result set (new text or filter): scrolls back to the top.
-    @State private var resultsGeneration = 0
-    @State private var isSearching = false
+    @State private var controller: SearchController
     @State private var activeSheet: SearchSheet?
     @State private var dismissAfterSheet = false
     @State private var refocusAfterSheet = false
     @State private var loggedCount = 0
-    /// Foods logged since the page opened (food id → entry id and current grams).
-    @State private var logged: [String: LoggedSearchEntry] = [:]
-    /// Cached derived collections so typing never rescans SwiftData @Query arrays or UserDefaults.
-    @State private var snapshot = SearchHistorySnapshot()
     @State private var keypad: KeypadSession?
     @State private var undo: UndoNotice?
-    @FocusState private var isSearchFocused: Bool
 
     init(context: LogContext, isSheet: Bool) {
         self.init(context: context, isSheet: isSheet, isEmbedded: false, onLogged: nil, onQuickAdd: nil)
@@ -63,8 +44,10 @@ struct FoodSearchView: View {
 
     /// Embedded in the add sheet: no navigation bar; `onLogged` closes the sheet,
     /// `onQuickAdd` switches to the quick add mode.
-    init(embeddedIn context: LogContext, restarts: Int = 0, returns: Int = 0, onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
-        self.init(context: context, isSheet: true, isEmbedded: true, restarts: restarts, returns: returns, onLogged: onLogged, onQuickAdd: onQuickAdd)
+    init(embeddedIn context: LogContext, restarts: Int = 0, returns: Int = 0,
+         onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
+        self.init(context: context, isSheet: true, isEmbedded: true, restarts: restarts, returns: returns,
+                  onLogged: onLogged, onQuickAdd: onQuickAdd)
     }
 
     private init(context: LogContext, isSheet: Bool, isEmbedded: Bool, restarts: Int = 0, returns: Int = 0,
@@ -77,192 +60,54 @@ struct FoodSearchView: View {
         self.onLogged = onLogged
         self.onQuickAdd = onQuickAdd
         _context = State(initialValue: context)
-        let cutoff = Calendar.current.startOfDay(for: .now).addingTimeInterval(-30 * 86_400)
-        _monthEntries = Query(filter: #Predicate<JournalEntry> { $0.createdAt >= cutoff },
-                              sort: \JournalEntry.createdAt, order: .reverse)
+        let hour = Calendar.current.component(.hour, from: context.time ?? .now)
+        _controller = State(initialValue: SearchController(hour: hour))
     }
 
-    private static var recentDescriptor: FetchDescriptor<JournalEntry> {
-        var descriptor = FetchDescriptor<JournalEntry>(
-            sortBy: [SortDescriptor(\JournalEntry.createdAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 150
-        return descriptor
-    }
-
-    // MARK: Derived data
-
-    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var searchKey: SearchQueryKey { SearchQueryKey(text: trimmedQuery, filter: filter) }
-
-    /// Same value as `entry.item.id` ("source:ref" or "source:name"), without decoding the entry.
-    private static func key(of entry: JournalEntry) -> String {
-        "\(entry.source.rawValue):\(entry.ref ?? entry.name)"
-    }
-
-    /// Hour the user is adding food for (slot time, or now).
     private var contextHour: Int {
         Calendar.current.component(.hour, from: context.time ?? .now)
-    }
-
-    /// Changes only when underlying SwiftData collections or target hour change, not while typing.
-    private var snapshotKey: SearchSnapshotKey {
-        SearchSnapshotKey(
-            hour: contextHour,
-            recentCount: recentEntries.count,
-            latestEntryID: recentEntries.first?.id,
-            latestEntryGrams: recentEntries.first?.grams,
-            monthCount: monthEntries.count,
-            favoritesCount: favorites.count,
-            firstFavoriteKey: favorites.first?.key,
-            customCount: customFoods.count
-        )
-    }
-
-    /// Rebuilds derived lists and lookup tables once per data change instead of on every render.
-    private func refreshSnapshot() {
-        let customByRef = Dictionary(customFoods.map { ($0.id.uuidString, $0.item) },
-                                     uniquingKeysWith: { first, _ in first })
-        func currentItem(_ item: FoodItem) -> FoodItem {
-            guard item.source == .custom, let ref = item.ref else { return item }
-            return customByRef[ref] ?? item
-        }
-
-        var lastGrams: [String: Double] = [:]
-        lastGrams.reserveCapacity(min(recentEntries.count, 64))
-        for entry in recentEntries {
-            let key = FoodSearchView.key(of: entry)
-            if lastGrams[key] == nil { lastGrams[key] = entry.grams }
-        }
-
-        let hour = contextHour
-        let calendar = Calendar.current
-        var days: [String: Set<Date>] = [:]
-        var latestByHour: [String: JournalEntry] = [:]
-        var counts: [Int64: Int] = [:]
-        for entry in monthEntries {
-            if entry.source == .openNutrition, let id = entry.ref.flatMap({ Int64($0) }) {
-                counts[id, default: 0] += 1
-            }
-            let entryHour = calendar.component(.hour, from: entry.createdAt)
-            let difference = abs(entryHour - hour)
-            guard min(difference, 24 - difference) <= 2 else { continue }
-            let key = FoodSearchView.key(of: entry)
-            days[key, default: []].insert(entry.day)
-            if latestByHour[key] == nil { latestByHour[key] = entry }
-        }
-        for entry in recentEntries where entry.source == .openNutrition {
-            if let id = entry.ref.flatMap({ Int64($0) }), counts[id] == nil { counts[id] = 1 }
-        }
-
-        let ranked = days
-            .filter { $0.value.count >= 2 }
-            .sorted { lhs, rhs in
-                if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
-                return lhs.key < rhs.key
-            }
-        let frequent = ranked.prefix(5).compactMap { latestByHour[$0.key].map { currentItem($0.item) } }
-
-        var seen = Set(frequent.map(\.id))
-        var recents: [FoodItem] = []
-        recents.reserveCapacity(20)
-        for entry in recentEntries {
-            let key = FoodSearchView.key(of: entry)
-            guard seen.insert(key).inserted else { continue }
-            recents.append(currentItem(entry.item))
-            if recents.count >= 20 { break }
-        }
-
-        let favItems = favorites.map { currentItem($0.item) }
-        let indexedCustom = customFoods.map { food in
-            (food: food, haystack: FoodDatabase.tokens(of: food.name + " " + (food.brand ?? "")).joined(separator: " "))
-        }
-
-        var usual: [String: Double] = [:]
-        func resolveUsual(_ item: FoodItem) {
-            guard usual[item.id] == nil else { return }
-            usual[item.id] = Self.computeUsualGrams(for: item, recent: lastGrams)
-        }
-        for item in favItems { resolveUsual(item) }
-        for item in frequent { resolveUsual(item) }
-        for item in recents { resolveUsual(item) }
-
-        snapshot = SearchHistorySnapshot(
-            lastLoggedGrams: lastGrams,
-            favoriteItems: favItems,
-            frequentItems: frequent,
-            recentItems: recents,
-            loggedFoodCounts: counts,
-            indexedCustomFoods: indexedCustom,
-            usualGrams: usual
-        )
-    }
-
-    private static func computeUsualGrams(for item: FoodItem, recent: [String: Double]) -> Double {
-        if item.source == .quickAdd { return 100 }
-        if let remembered = UserDefaults.standard.object(forKey: "lastGrams.\(item.id)") as? Double,
-           remembered > 0 {
-            return remembered
-        }
-        if let grams = recent[item.id], grams > 0 { return grams }
-        return item.defaultGrams
-    }
-
-    private func usualGrams(for item: FoodItem) -> Double {
-        if let cached = snapshot.usualGrams[item.id] { return cached }
-        return Self.computeUsualGrams(for: item, recent: snapshot.lastLoggedGrams)
-    }
-
-    /// Custom foods whose name/brand contains every query word (run with each search).
-    private func matchingCustomFoods(for text: String) -> [CustomFood] {
-        guard filter == .all, !text.isEmpty, !snapshot.indexedCustomFoods.isEmpty else { return [] }
-        let words = FoodDatabase.tokens(of: text)
-            .filter { !FrenchFoodLexicon.stopWords.contains($0) }
-        guard !words.isEmpty else { return [] }
-        var matches: [CustomFood] = []
-        for entry in snapshot.indexedCustomFoods {
-            if words.allSatisfy({ entry.haystack.contains($0) }) {
-                matches.append(entry.food)
-                if matches.count >= 10 { break }
-            }
-        }
-        return matches
-    }
-
-    private func isSelected(_ item: FoodItem) -> Bool {
-        logged[item.id] != nil
     }
 
     // MARK: Body
 
     var body: some View {
-        let text = trimmedQuery
-        let custom = customResults
         Group {
             if isEmbedded {
-                content(text: text, custom: custom)
+                mainContent
             } else {
-                content(text: text, custom: custom)
+                mainContent
                     .navigationTitle(isSheet ? "Ajouter un aliment" : "Ajouter")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { toolbarContent }
             }
         }
-        .onAppear { refreshSnapshot() }
-        .onChange(of: snapshotKey) { _, _ in
-            refreshSnapshot()
-            if !searchedText.isEmpty {
-                customResults = matchingCustomFoods(for: searchedText)
+        .background {
+            SearchHomeSync(hour: contextHour) { history, favorites, customs, hour in
+                controller.syncHistory(history: history, favorites: favorites, customFoods: customs, hour: hour)
             }
         }
-        .task(id: searchKey) { await runSearch(searchKey) }
+        .onAppear {
+            wireCallbacks()
+            controller.syncFromHomeStore(hour: contextHour)
+        }
+        .onDisappear {
+            controller.cancelSearch()
+        }
+        .task {
+            if !HomeStore.shared.isReady {
+                _ = await HomeStore.shared.refresh().value
+                controller.syncFromHomeStore(hour: contextHour)
+            }
+        }
         .task {
             // Keyboard first: the field is focused as soon as the page is in place.
             await SlideCoverMotion.untilSettled(slideCover)
             await focusSearch()
         }
-        .onChange(of: initialContext) { _, newValue in context = newValue }
+        .onChange(of: initialContext) { _, newValue in
+            context = newValue
+            controller.syncFromHomeStore(hour: contextHour)
+        }
         .onChange(of: returns) { _, _ in
             guard refocusAfterSheet else { return }
             refocusAfterSheet = false
@@ -270,69 +115,44 @@ struct FoodSearchView: View {
         }
         .onChange(of: restarts) { _, _ in
             refocusAfterSheet = false
-            query = ""
+            controller.setQuery("")
             refocus()
         }
         .slideCover(item: $activeSheet, onDismiss: sheetDismissed) { sheet in
             sheetContent(sheet)
         }
         .sensoryFeedback(.success, trigger: loggedCount)
-        .onChange(of: isSearchFocused) { _, focused in
-            if focused { keypad = nil }
-        }
     }
 
-    private func content(text: String, custom: [CustomFood]) -> some View {
-        resultsList(text: text, custom: custom)
-            .overlay {
-                if !text.isEmpty, !isSearching, searchedText == text,
-                   results.isEmpty, custom.isEmpty {
-                    noResultsView(text: text)
+    private var mainContent: some View {
+        VStack(spacing: 0) {
+            SearchResultsTableView(adapter: controller.adapter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.raised)
+                .overlay {
+                    SearchNoResultsOverlay(controller: controller) {
+                        if let onQuickAdd {
+                            onQuickAdd()
+                        } else {
+                            controller.blur()
+                            activeSheet = .quickAdd
+                        }
+                    }
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomBar(showsChips: !text.isEmpty)
-            }
-    }
-
-    private func resultsList(text: String, custom: [CustomFood]) -> some View {
-        ScrollViewReader { proxy in
-            List {
-                // Scroll anchor: every new result set starts at the top.
-                Color.clear
-                    .frame(height: 0)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Theme.raised)
-                    .listRowSeparator(.hidden)
-                    .id(Self.listTopID)
-                resultsListContent(text: text, custom: custom)
-            }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 1)
-            .scrollDismissesKeyboard(.immediately)
-            .scrollContentBackground(.hidden)
-            .background(Theme.raised)
-            .onChange(of: resultsGeneration) { _, _ in
-                proxy.scrollTo(Self.listTopID, anchor: .top)
-            }
+            SearchBottomBar(
+                controller: controller,
+                undo: $undo,
+                keypad: $keypad,
+                onSubmit: submit,
+                onFocusBegin: { keypad = nil },
+                onDone: {
+                    controller.blur()
+                    keypad = nil
+                    finishAfterLogging()
+                }
+            )
         }
-    }
-
-    private static let listTopID = "search-top"
-
-    @ViewBuilder
-    private func resultsListContent(text: String, custom: [CustomFood]) -> some View {
-        if !FoodDatabase.shared.isAvailable {
-            databaseErrorSection
-        }
-        if text.isEmpty {
-            emptyQueryContent
-        } else {
-            searchContent(text: text, custom: custom)
-        }
-        AttributionFooter()
-            .listRowBackground(Theme.raised)
-            .listRowSeparator(.hidden)
+        .background(Theme.raised)
     }
 
     @ViewBuilder
@@ -348,130 +168,6 @@ struct FoodSearchView: View {
                 dismissAfterSheet = true
             })
         }
-    }
-
-    private func noResultsView(text: String) -> some View {
-        ContentUnavailableView {
-            Label("Aucun résultat", systemImage: "magnifyingglass")
-                .font(Theme.title)
-                .foregroundStyle(Theme.textPrimary)
-        } description: {
-            Text("Aucun aliment ne correspond à « \(text) ». Essayez un autre mot, en français ou en anglais.")
-                .font(Theme.callout)
-                .foregroundStyle(Theme.textSecondary)
-        } actions: {
-            Button {
-                if let onQuickAdd {
-                    onQuickAdd()
-                } else {
-                    isSearchFocused = false
-                    activeSheet = .quickAdd
-                }
-            } label: {
-                CoachingChipLabel(title: "Ajout rapide", systemImage: "bolt")
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: Bottom bar (chips, field, "Ajouter (n)")
-
-    private func bottomBar(showsChips: Bool) -> some View {
-        VStack(spacing: 10) {
-            UndoStrip(notice: $undo)
-            if showsChips {
-                filterChips
-            }
-            HStack(spacing: 8) {
-                searchField
-                doneButton
-            }
-            .padding(.horizontal, 16)
-            DockKeypad(session: $keypad)
-        }
-        .padding(.top, undo == nil ? 10 : 0)
-        .padding(.bottom, keypad == nil ? 10 : 0)
-        .frame(maxWidth: .infinity)
-        .background {
-            Theme.raised.ignoresSafeArea(.container, edges: .bottom)
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            // MF: white glyph, 1.7 pt stroke.
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Theme.textPrimary)
-            TextField("Rechercher un aliment", text: $query,
-                      prompt: Text("Rechercher un aliment").foregroundColor(Theme.textTertiary))
-                .font(Theme.font(16, .regular, relativeTo: .body))
-                .foregroundStyle(Theme.textPrimary)
-                .tint(Theme.textPrimary)
-                .focused($isSearchFocused)
-                .submitLabel(.search)
-                .onSubmit(submit)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .frame(maxHeight: .infinity)
-            if !query.isEmpty {
-                clearButton
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 49)
-        .background(Theme.raised, in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(isSearchFocused ? Theme.textPrimary : Theme.separatorStrong,
-                              lineWidth: isSearchFocused ? 3 : 2)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { isSearchFocused = true }
-    }
-
-    /// Nothing left to confirm: closes the page.
-    private var doneButton: some View {
-        Button {
-            isSearchFocused = false
-            keypad = nil
-            finishAfterLogging()
-        } label: {
-            Text("Terminé")
-                .font(Theme.font(16, .medium, relativeTo: .body))
-                .foregroundStyle(Theme.onAccent)
-                .padding(.horizontal, 18)
-                .frame(height: 49)
-                .background(Theme.accent, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-    }
-
-    private var clearButton: some View {
-        Button {
-            query = ""
-            isSearchFocused = true
-        } label: {
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.textQuaternary)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Effacer la recherche")
-    }
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(SearchKindFilter.allCases) { option in
-                    Chip(title: option.label, systemImage: option.systemImage, isSelected: filter == option) { filter = option }
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .sensoryFeedback(.selection, trigger: filter)
     }
 
     // MARK: Toolbar (standalone only)
@@ -508,274 +204,18 @@ struct FoodSearchView: View {
         .accessibilityLabel("Repas : \(context.meal.label)")
     }
 
-    // MARK: Sections
-
-    private var databaseErrorSection: some View {
-        Section {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.overTarget)
-                    .frame(width: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Base d'aliments indisponible")
-                        .font(Theme.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(FoodDatabase.shared.openError ?? "La base OpenNutrition n'a pas pu être ouverte. Vos aliments personnels restent disponibles.")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .padding(.vertical, 6)
-            .listRowBackground(Theme.raised)
-            .listRowSeparatorTint(Theme.separator)
-        }
-        .listSectionSeparator(.hidden)
-    }
-
-    @ViewBuilder
-    private var emptyQueryContent: some View {
-        if !snapshot.favoriteItems.isEmpty {
-            favoritesSection
-        }
-
-        let hour = contextHour
-        if !snapshot.frequentItems.isEmpty {
-            Section {
-                sectionHeaderRow("Choix de \(String(format: "%02d", hour)):00")
-                ForEach(snapshot.frequentItems) { item in
-                    foodRow(item, grams: usualGrams(for: item))
-                }
-            }
-            .listSectionSeparator(.hidden)
-        }
-
-        if !snapshot.recentItems.isEmpty {
-            Section {
-                sectionHeaderRow("Derniers")
-                ForEach(snapshot.recentItems) { item in
-                    foodRow(item, grams: usualGrams(for: item))
-                }
-            }
-            .listSectionSeparator(.hidden)
-        }
-
-        if favorites.isEmpty && snapshot.frequentItems.isEmpty && snapshot.recentItems.isEmpty {
-            emptyHint
-        }
-    }
-
-    /// Horizontal row of big icon tiles; one tap logs the usual quantity.
-    private var favoritesSection: some View {
-        Section {
-            // Tighter under "Favoris" (MF): tiles and captions sit right under the heading.
-            sectionHeaderRow("Favoris", bottom: 1)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 4) {
-                    ForEach(snapshot.favoriteItems) { item in
-                        favoriteTile(item)
-                    }
-                }
-                .padding(.horizontal, 6)
-            }
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowBackground(Theme.raised)
-            .listRowSeparator(.hidden)
-        }
-        .listSectionSeparator(.hidden)
-    }
-
-    private func favoriteTile(_ item: FoodItem) -> some View {
-        let grams = usualGrams(for: item)
-        return Button {
-            log(item, grams: grams)
-        } label: {
-            SearchFavoriteTile(item: item)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Ajouter \(item.name), \(Formatters.number(grams, maxFractionDigits: 0)) \(item.unitSymbol)")
-        .contextMenu {
-            Button {
-                open(item)
-            } label: {
-                Label("Choisir la quantité", systemImage: "slider.horizontal.3")
-            }
-            Button(role: .destructive) {
-                for favorite in favorites where favorite.key == item.id { modelContext.delete(favorite) }
-                try? modelContext.save()
-            } label: {
-                Label("Retirer des favoris", systemImage: "star.slash")
-            }
-        }
-    }
-
-    private var emptyHint: some View {
-        Section {
-            VStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 28, weight: .regular))
-                    .foregroundStyle(Theme.textTertiary)
-                Text("Recherchez un aliment")
-                    .font(Theme.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(databaseHint)
-                    .font(Theme.callout)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-            .listRowBackground(Theme.raised)
-            .listRowSeparator(.hidden)
-        }
-        .listSectionSeparator(.hidden)
-    }
-
-    private var databaseHint: String {
-        let count = FoodDatabase.shared.isAvailable ? FoodDatabase.shared.count : 0
-        if count > 0 {
-            return "Plus de \(Formatters.number(Double(count / 1000 * 1000), maxFractionDigits: 0)) aliments, en français ou en anglais : « poulet », « yaourt grec », « banana »…"
-        }
-        return "Tapez le nom d'un aliment, en français ou en anglais."
-    }
-
-    @ViewBuilder
-    private func searchContent(text: String, custom: [CustomFood]) -> some View {
-        if !custom.isEmpty {
-            Section {
-                sectionHeaderRow("Mes aliments")
-                ForEach(custom) { food in
-                    let item = food.item
-                    foodRow(item, grams: usualGrams(for: item), highlight: searchedText)
-                }
-            }
-            .listSectionSeparator(.hidden)
-        }
-
-        if FoodDatabase.shared.isAvailable {
-            Section {
-                resultsHeaderRow
-                ForEach(results) { item in
-                    foodRow(item, grams: usualGrams(for: item), highlight: searchedText)
-                }
-            }
-            .listSectionSeparator(.hidden)
-        }
-    }
-
-    /// "Résultats" line above the database results, with their count.
-    private var resultsHeaderRow: some View {
-        HStack(spacing: 6) {
-            SearchSectionHeader(title: "Résultats")
-            if isSearching {
-                ProgressView().controlSize(.mini).tint(Theme.textTertiary)
-            } else if !results.isEmpty {
-                Text("\(results.count)")
-                    .font(Theme.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .modifier(SearchHeaderRowStyle())
-    }
-
-    private func sectionHeaderRow(_ title: String, bottom: CGFloat = 0) -> some View {
-        SearchSectionHeader(title: title)
-            .modifier(SearchHeaderRowStyle(bottom: bottom))
-    }
-
-    /// Icon tile, name, "🔥 kcal · G · P · L · quantity", trailing round "+" / check.
-    private func foodRow(_ item: FoodItem, grams usual: Double, highlight: String? = nil) -> some View {
-        let entry = logged[item.id]
-        let checked = entry != nil
-        let grams = entry?.grams ?? usual
-        return HStack(spacing: 0) {
-            Button {
-                open(item)
-            } label: {
-                FoodRowView(item: item, grams: grams, highlight: highlight)
-                    .equatable()
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-
-            Button {
-                toggle(item, grams: grams)
-            } label: {
-                SearchCheckCircle(isOn: checked)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(checked ? "Retirer \(item.name)" : "Noter \(item.name)")
-        }
-        // MF: the row divider starts under the name, not under the icon.
-        .alignmentGuide(.listRowSeparatorLeading) { _ in FoodRowView.textLeading }
-        // 44 pt "+" target + 9 + 9 = 62 pt rows (MF 61-64); content 3 pt left of the headers.
-        .listRowInsets(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 10))
-        .listRowBackground(checked ? Theme.raised2 : Theme.raised)
-        // MF row divider: #424242 (sampled at 3x), brighter than the input hairline.
-        .listRowSeparatorTint(Theme.hex(0x444444))
-    }
-
     // MARK: Actions
 
-    private func runSearch(_ key: SearchQueryKey) async {
-        guard !key.text.isEmpty else {
-            // Nothing to clear on first appearance: skip the extra render while sliding in.
-            if !searchedText.isEmpty || !results.isEmpty || !customResults.isEmpty {
-                publish(results: [], custom: [], for: "")
-            }
-            if isSearching { isSearching = false }
-            return
-        }
-        if !isSearching { isSearching = true }
-        // Short debounce coalesces fast typing bursts; filter changes run immediately.
-        if key.text != searchedText {
-            try? await Task.sleep(nanoseconds: 45_000_000)
-            if Task.isCancelled { return }
-        }
-        var found: [FoodItem] = []
-        if FoodDatabase.shared.isAvailable {
-            let text = key.text
-            let kinds = key.filter.kinds
-            let history = snapshot.loggedFoodCounts
-            // Phrase rewrite, SQLite queries, ranking and Food → FoodItem conversion all run
-            // off the main thread.
-            found = await Task.detached(priority: .userInitiated) { () -> [FoodItem] in
-                FoodDatabase.shared.search(text, kinds: kinds, limit: 60, history: history).map { $0.item }
-            }.value
-        }
-        if Task.isCancelled { return }
-        // Pre-populate usual grams for the new result batch once so scrolling never hits UserDefaults.
-        let recent = snapshot.lastLoggedGrams
-        for item in found where snapshot.usualGrams[item.id] == nil {
-            snapshot.usualGrams[item.id] = Self.computeUsualGrams(for: item, recent: recent)
-        }
-        let custom = matchingCustomFoods(for: key.text)
-        for food in custom {
-            let item = food.item
-            if snapshot.usualGrams[item.id] == nil {
-                snapshot.usualGrams[item.id] = Self.computeUsualGrams(for: item, recent: recent)
-            }
-        }
-        publish(results: found, custom: custom, for: key.text)
-        isSearching = false
+    private func wireCallbacks() {
+        controller.adapter.onOpen = { item in open(item) }
+        controller.adapter.onToggle = { item, grams in toggle(item, grams: grams) }
+        controller.adapter.onLogFavorite = { item, grams in log(item, grams: grams) }
+        controller.adapter.onRemoveFavorite = { item in removeFavorite(item) }
     }
 
-    /// Replaces both result sections at once, without animation (no rows sliding around).
-    private func publish(results found: [FoodItem], custom: [CustomFood], for text: String) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            results = found
-            customResults = custom
-            searchedText = text
-            resultsGeneration &+= 1
-        }
-    }
-
-    /// Opens the quantity sheet for one food.
     private func open(_ item: FoodItem) {
-        refocusAfterSheet = isSearchFocused
-        isSearchFocused = false
+        refocusAfterSheet = controller.isFirstResponder
+        controller.blur()
         if let addFlowOpenItem {
             addFlowOpenItem(item)
             return
@@ -783,11 +223,10 @@ struct FoodSearchView: View {
         activeSheet = .add(item)
     }
 
-    /// Round "+": logs, or takes back what was logged from here.
     private func toggle(_ item: FoodItem, grams: Double) {
-        if let entry = logged[item.id] {
+        if let entry = controller.loggedEntry(for: item.id) {
             QuickLog.delete([entry.entryID], in: modelContext)
-            logged[item.id] = nil
+            controller.unmarkLogged(itemID: item.id)
             keypad = nil
             undo = nil
         } else {
@@ -795,11 +234,18 @@ struct FoodSearchView: View {
         }
     }
 
-    /// Return key: opens the first result.
+    private func removeFavorite(_ item: FoodItem) {
+        let key = item.id
+        let existing = (try? modelContext.fetch(FetchDescriptor<FavoriteFood>(predicate: #Predicate { $0.key == key }))) ?? []
+        for favorite in existing { modelContext.delete(favorite) }
+        try? modelContext.save()
+        controller.removeFavoriteOptimistically(itemID: key)
+    }
+
     private func submit() {
-        // Only results of the text on screen, in the order they are shown.
-        guard !trimmedQuery.isEmpty, searchedText == trimmedQuery else { return }
-        if let first = customResults.first?.item ?? results.first { open(first) }
+        if let first = controller.firstDisplayedResult() {
+            open(first)
+        }
     }
 
     /// Logs one food at the context time. The field empties for the next one, and the keypad takes
@@ -807,28 +253,31 @@ struct FoodSearchView: View {
     private func log(_ item: FoodItem, grams: Double) {
         let context = modelContext
         let id = QuickLog.add(item, grams: grams, at: self.context, in: context)
-        logged[item.id] = LoggedSearchEntry(entryID: id, grams: grams)
-        snapshot.usualGrams[item.id] = grams
-        let typed = query, wasTyping = isSearchFocused
-        query = ""
-        isSearchFocused = false
+        let typed = controller.query
+        let wasTyping = controller.isFirstResponder
+        controller.didLog(item: item, entryID: id, grams: grams)
+        controller.blur()
         withAnimation(.quick) {
             undo = UndoNotice(text: item.source == .quickAdd ? "\(item.name) noté" : QuickLog.summary(item, grams: grams)) {
                 QuickLog.delete([id], in: context)
-                logged[item.id] = nil
+                controller.unmarkLogged(itemID: item.id)
                 keypad = nil
                 // Back to the search as it was, unless another one has begun.
-                guard query.isEmpty, !typed.isEmpty else { return }
-                query = typed
+                guard controller.query.isEmpty, !typed.isEmpty else { return }
+                controller.setQuery(typed, immediate: true)
                 if wasTyping { refocus() }
             }
             // A quick add has no weight to correct.
-            keypad = item.source == .quickAdd ? nil : KeypadSession.grams(id: "food:\(item.id)", name: item.name, unit: item.unitSymbol,
-                                                             usual: grams, current: grams) { value in
+            keypad = item.source == .quickAdd ? nil : KeypadSession.grams(
+                id: "food:\(item.id)",
+                name: item.name,
+                unit: item.unitSymbol,
+                usual: grams,
+                current: grams
+            ) { value in
                 undo = nil
                 let next = value ?? grams
-                logged[item.id] = LoggedSearchEntry(entryID: id, grams: next)
-                snapshot.usualGrams[item.id] = next
+                controller.updateLoggedGrams(itemID: item.id, grams: next)
                 QuickLog.setGrams(next, of: id, in: context)
             }
         }
@@ -844,7 +293,11 @@ struct FoodSearchView: View {
 
     /// Unless the keypad or a page has taken over in the meantime.
     private func focusSearch() async {
-        await openKeyboard { isSearchFocused = true } isUp: { isSearchFocused || keypad != nil || activeSheet != nil }
+        await openKeyboard {
+            controller.focusNow()
+        } isUp: {
+            controller.isFirstResponder || keypad != nil || activeSheet != nil
+        }
     }
 
     private func finishAfterLogging() {
@@ -856,15 +309,669 @@ struct FoodSearchView: View {
     }
 
     private func sheetDismissed() {
-        // A personal food may have been corrected there.
-        refreshSnapshot()
+        controller.syncFromHomeStore(hour: contextHour)
         if dismissAfterSheet {
             dismissAfterSheet = false
             finishAfterLogging()
         } else if refocusAfterSheet {
             refocusAfterSheet = false
-            isSearchFocused = true
+            controller.focusNow()
         }
+    }
+}
+
+// MARK: - Isolated subviews (prevent typing from invalidating the whole page)
+
+/// Zero-size observer of `HomeStore` so `FoodSearchView.body` never subscribes to store updates.
+private struct SearchHomeSync: View {
+    let hour: Int
+    let onChange: ([LoggedFood], [FoodItem], [FoodItem], Int) -> Void
+    @State private var home = HomeStore.shared
+
+    var body: some View {
+        let history = home.history
+        let favorites = home.favorites
+        let customs = home.customFoods
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: history) { _, new in onChange(new, home.favorites, home.customFoods, hour) }
+            .onChange(of: favorites) { _, new in onChange(home.history, new, home.customFoods, hour) }
+            .onChange(of: customs) { _, new in onChange(home.history, home.favorites, new, hour) }
+            .onChange(of: hour) { _, new in onChange(home.history, home.favorites, home.customFoods, new) }
+    }
+}
+
+/// Only observes `controller.emptyResultText`, so normal typing never invalidates the overlay.
+private struct SearchNoResultsOverlay: View {
+    let controller: SearchController
+    let onQuickAdd: () -> Void
+
+    var body: some View {
+        if let text = controller.emptyResultText {
+            ContentUnavailableView {
+                Label("Aucun résultat", systemImage: "magnifyingglass")
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.textPrimary)
+            } description: {
+                Text("Aucun aliment ne correspond à « \(text) ». Essayez un autre mot, en français ou en anglais.")
+                    .font(Theme.callout)
+                    .foregroundStyle(Theme.textSecondary)
+            } actions: {
+                Button(action: onQuickAdd) {
+                    CoachingChipLabel(title: "Ajout rapide", systemImage: "bolt")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Bottom bar: undo strip, optional kind filter chips, search capsule, "Terminé" button, and docked keypad.
+private struct SearchBottomBar: View {
+    let controller: SearchController
+    @Binding var undo: UndoNotice?
+    @Binding var keypad: KeypadSession?
+    let onSubmit: () -> Void
+    let onFocusBegin: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            UndoStrip(notice: $undo)
+            if controller.hasQuery {
+                SearchFilterChipsRow(controller: controller)
+            }
+            HStack(spacing: 8) {
+                SearchInputCapsule(
+                    controller: controller,
+                    onSubmit: onSubmit,
+                    onFocusBegin: onFocusBegin
+                )
+                Button(action: onDone) {
+                    Text("Terminé")
+                        .font(Theme.font(16, .medium, relativeTo: .body))
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 18)
+                        .frame(height: 49)
+                        .background(Theme.accent, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+            .padding(.horizontal, 16)
+            DockKeypad(session: $keypad)
+        }
+        .padding(.top, undo == nil ? 10 : 0)
+        .padding(.bottom, keypad == nil ? 10 : 0)
+        .frame(maxWidth: .infinity)
+        .background {
+            Theme.raised.ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+}
+
+private struct SearchFilterChipsRow: View {
+    let controller: SearchController
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(SearchKindFilter.allCases) { option in
+                    Chip(title: option.label, systemImage: option.systemImage,
+                         isSelected: controller.filter == option) {
+                        controller.setFilter(option)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .sensoryFeedback(.selection, trigger: controller.filter)
+    }
+}
+
+private struct SearchInputCapsule: View {
+    let controller: SearchController
+    let onSubmit: () -> Void
+    let onFocusBegin: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // MF: white glyph, 1.7 pt stroke.
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+            SearchTextFieldView(
+                onBind: { field in controller.bindTextField(field) },
+                onTextChange: { text in controller.updateQuery(text) },
+                onFocusChange: { focused in
+                    controller.setFocused(focused)
+                    if focused { onFocusBegin() }
+                },
+                onSubmit: onSubmit
+            )
+            .frame(maxHeight: .infinity)
+            if controller.hasQuery {
+                Button {
+                    controller.setQuery("")
+                    controller.focusNow()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textQuaternary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Effacer la recherche")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 49)
+        .background(Theme.raised, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(controller.isFocused ? Theme.textPrimary : Theme.separatorStrong,
+                              lineWidth: controller.isFocused ? 3 : 2)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { controller.focusNow() }
+    }
+}
+
+// MARK: - Search controller & history cache
+
+@Observable
+@MainActor
+private final class SearchController {
+    /// Minimal SwiftUI-observed flags; normal keystrokes mutate none of these.
+    private(set) var hasQuery = false
+    private(set) var isFocused = false
+    private(set) var filter: SearchKindFilter = .all
+    private(set) var emptyResultText: String?
+
+    @ObservationIgnored let adapter = SearchTableAdapter()
+    @ObservationIgnored private(set) var query = ""
+    @ObservationIgnored private var results: [FoodItem] = []
+    @ObservationIgnored private var customResults: [FoodItem] = []
+    @ObservationIgnored private var searchedText = ""
+    @ObservationIgnored private var isSearching = false
+    @ObservationIgnored private var showingSearchRows = false
+    @ObservationIgnored private var logged: [String: LoggedSearchEntry] = [:]
+    @ObservationIgnored private var snapshot: SearchHistorySnapshot
+    @ObservationIgnored private var appliedSnapshotVersion = -1
+    @ObservationIgnored private var hour: Int
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var iconPrefetchTask: Task<Void, Never>?
+    @ObservationIgnored private weak var textField: UITextField?
+
+    init(hour: Int) {
+        self.hour = hour
+        let home = HomeStore.shared
+        let initial = SearchHistoryCache.shared.snapshot(
+            history: home.history,
+            favorites: home.favorites,
+            customFoods: home.customFoods,
+            hour: hour
+        )
+        self.snapshot = initial.snapshot
+        self.appliedSnapshotVersion = initial.version
+        rebuildRows(scrollToTop: false)
+        prefetchHistoryIcons()
+    }
+
+    var isFirstResponder: Bool { textField?.isFirstResponder == true }
+
+    func bindTextField(_ field: UITextField) {
+        if textField !== field {
+            textField = field
+            if field.text != query { field.text = query }
+        }
+    }
+
+    func focusNow() {
+        textField?.becomeFirstResponder()
+    }
+
+    func blur() {
+        textField?.resignFirstResponder()
+    }
+
+    func setFocused(_ focused: Bool) {
+        if isFocused != focused { isFocused = focused }
+    }
+
+    func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        iconPrefetchTask?.cancel()
+        iconPrefetchTask = nil
+    }
+
+    func syncFromHomeStore(hour: Int) {
+        let home = HomeStore.shared
+        syncHistory(history: home.history, favorites: home.favorites, customFoods: home.customFoods, hour: hour)
+    }
+
+    func syncHistory(history: [LoggedFood], favorites: [FoodItem], customFoods: [FoodItem], hour: Int) {
+        self.hour = hour
+        let next = SearchHistoryCache.shared.snapshot(
+            history: history,
+            favorites: favorites,
+            customFoods: customFoods,
+            hour: hour
+        )
+        guard next.version != appliedSnapshotVersion else { return }
+        appliedSnapshotVersion = next.version
+        var fresh = next.snapshot
+        // Preserve usual grams already computed for the current search results.
+        for (k, v) in snapshot.usualGrams where fresh.usualGrams[k] == nil {
+            fresh.usualGrams[k] = v
+        }
+        snapshot = fresh
+        if !searchedText.isEmpty {
+            customResults = Self.matchingCustomFoods(
+                for: searchedText,
+                filter: filter,
+                indexed: snapshot.indexedCustomFoods
+            )
+            updateEmptyResultFlag(for: trimmedQuery)
+        }
+        rebuildRows(scrollToTop: false)
+        prefetchHistoryIcons()
+    }
+
+    func setQuery(_ newQuery: String, immediate: Bool = false) {
+        if textField?.text != newQuery { textField?.text = newQuery }
+        updateQuery(newQuery, immediate: immediate)
+    }
+
+    func updateQuery(_ newQuery: String, immediate: Bool = false) {
+        query = newQuery
+        let trimmed = trimmedQuery
+        let nonEmpty = !trimmed.isEmpty
+        if hasQuery != nonEmpty { hasQuery = nonEmpty }
+
+        guard nonEmpty else {
+            searchTask?.cancel()
+            searchTask = nil
+            isSearching = false
+            showingSearchRows = false
+            let hadResults = !searchedText.isEmpty || !results.isEmpty || !customResults.isEmpty
+            results = []
+            customResults = []
+            searchedText = ""
+            if emptyResultText != nil { emptyResultText = nil }
+            if hadResults { rebuildRows(scrollToTop: true) }
+            return
+        }
+
+        if !showingSearchRows {
+            showingSearchRows = true
+            isSearching = true
+            if emptyResultText != nil { emptyResultText = nil }
+            rebuildRows(scrollToTop: true)
+        }
+        scheduleSearch(text: trimmed, filter: filter, immediate: immediate)
+    }
+
+    func setFilter(_ newFilter: SearchKindFilter) {
+        guard newFilter != filter else { return }
+        filter = newFilter
+        let trimmed = trimmedQuery
+        guard !trimmed.isEmpty else { return }
+        scheduleSearch(text: trimmed, filter: newFilter, immediate: true)
+    }
+
+    func loggedEntry(for itemID: String) -> LoggedSearchEntry? {
+        logged[itemID]
+    }
+
+    func didLog(item: FoodItem, entryID: UUID, grams: Double) {
+        logged[item.id] = LoggedSearchEntry(entryID: entryID, grams: grams)
+        snapshot.usualGrams[item.id] = grams
+        snapshot.lastLoggedGrams[item.id] = grams
+        // Keep the just-logged food visible in "Derniers" immediately while HomeStore refreshes.
+        let inFrequent = snapshot.frequentItems.contains { $0.id == item.id }
+        if !inFrequent {
+            snapshot.recentItems.removeAll { $0.id == item.id }
+            snapshot.recentItems.insert(item, at: 0)
+            if snapshot.recentItems.count > 20 { snapshot.recentItems.removeLast() }
+        }
+        let wasSearching = showingSearchRows
+        searchTask?.cancel()
+        searchTask = nil
+        query = ""
+        if textField?.text != "" { textField?.text = "" }
+        if hasQuery { hasQuery = false }
+        isSearching = false
+        showingSearchRows = false
+        results = []
+        customResults = []
+        searchedText = ""
+        if emptyResultText != nil { emptyResultText = nil }
+        rebuildRows(scrollToTop: wasSearching)
+    }
+
+    func updateLoggedGrams(itemID: String, grams: Double) {
+        guard var entry = logged[itemID] else { return }
+        entry.grams = grams
+        logged[itemID] = entry
+        snapshot.usualGrams[itemID] = grams
+        snapshot.lastLoggedGrams[itemID] = grams
+        rebuildRows(scrollToTop: false)
+    }
+
+    func unmarkLogged(itemID: String) {
+        logged[itemID] = nil
+        rebuildRows(scrollToTop: false)
+    }
+
+    func removeFavoriteOptimistically(itemID: String) {
+        snapshot.favoriteItems.removeAll { $0.id == itemID }
+        rebuildRows(scrollToTop: false)
+    }
+
+    func firstDisplayedResult() -> FoodItem? {
+        let trimmed = trimmedQuery
+        guard !trimmed.isEmpty, searchedText == trimmed else { return nil }
+        return customResults.first ?? results.first
+    }
+
+    // MARK: Private
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func usualGrams(for item: FoodItem) -> Double {
+        if let cached = snapshot.usualGrams[item.id] { return cached }
+        return SearchHistoryCache.computeUsualGrams(for: item, recent: snapshot.lastLoggedGrams)
+    }
+
+    private func scheduleSearch(text: String, filter: SearchKindFilter, immediate: Bool) {
+        searchTask?.cancel()
+        let history = snapshot.loggedFoodCounts
+        let indexedCustom = snapshot.indexedCustomFoods
+        let kinds = filter.kinds
+        let currentFilter = filter
+        let shouldDebounce = !immediate && text != searchedText
+
+        searchTask = Task { @MainActor [weak self] in
+            if shouldDebounce {
+                try? await Task.sleep(nanoseconds: 45_000_000)
+                if Task.isCancelled { return }
+            }
+            let (found, custom) = await Task.detached(priority: .userInitiated) { () -> ([FoodItem], [FoodItem]) in
+                let dbResults: [FoodItem]
+                if FoodDatabase.shared.isAvailable {
+                    dbResults = FoodDatabase.shared.search(text, kinds: kinds, limit: 60, history: history).map { $0.item }
+                } else {
+                    dbResults = []
+                }
+                let customMatches = Self.matchingCustomFoods(for: text, filter: currentFilter, indexed: indexedCustom)
+                return (dbResults, customMatches)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+
+            let recent = self.snapshot.lastLoggedGrams
+            for item in found where self.snapshot.usualGrams[item.id] == nil {
+                self.snapshot.usualGrams[item.id] = SearchHistoryCache.computeUsualGrams(for: item, recent: recent)
+            }
+            for item in custom where self.snapshot.usualGrams[item.id] == nil {
+                self.snapshot.usualGrams[item.id] = SearchHistoryCache.computeUsualGrams(for: item, recent: recent)
+            }
+
+            self.results = found
+            self.customResults = custom
+            self.searchedText = text
+            self.isSearching = false
+            self.updateEmptyResultFlag(for: text)
+            self.rebuildRows(scrollToTop: true)
+        }
+    }
+
+    private func updateEmptyResultFlag(for text: String) {
+        let next: String? = (!text.isEmpty && !isSearching && searchedText == text
+            && results.isEmpty && customResults.isEmpty) ? text : nil
+        if emptyResultText != next { emptyResultText = next }
+    }
+
+    private func rebuildRows(scrollToTop: Bool) {
+        var rows: [SearchTableRow] = []
+        if !FoodDatabase.shared.isAvailable {
+            rows.append(.databaseError(
+                message: FoodDatabase.shared.openError
+                    ?? "La base OpenNutrition n'a pas pu être ouverte. Vos aliments personnels restent disponibles."
+            ))
+        }
+
+        if !showingSearchRows {
+            if !snapshot.favoriteItems.isEmpty {
+                rows.append(.header(title: "Favoris", count: nil, isLoading: false, bottomPadding: 1))
+                let favs = snapshot.favoriteItems.map { ($0, usualGrams(for: $0)) }
+                rows.append(.favorites(items: favs))
+            }
+            if !snapshot.frequentItems.isEmpty {
+                rows.append(.header(title: "Choix de \(String(format: "%02d", hour)):00",
+                                    count: nil, isLoading: false, bottomPadding: 0))
+                appendFoodRows(snapshot.frequentItems, highlightWords: [], to: &rows)
+            }
+            if !snapshot.recentItems.isEmpty {
+                rows.append(.header(title: "Derniers", count: nil, isLoading: false, bottomPadding: 0))
+                appendFoodRows(snapshot.recentItems, highlightWords: [], to: &rows)
+            }
+            if snapshot.favoriteItems.isEmpty && snapshot.frequentItems.isEmpty && snapshot.recentItems.isEmpty {
+                rows.append(.emptyHint(message: Self.databaseHint))
+            }
+        } else {
+            let highlightWords = SearchTableStyle.highlightWords(for: searchedText)
+            if !customResults.isEmpty {
+                rows.append(.header(title: "Mes aliments", count: nil, isLoading: false, bottomPadding: 0))
+                appendFoodRows(customResults, highlightWords: highlightWords, to: &rows)
+            }
+            if FoodDatabase.shared.isAvailable {
+                rows.append(.header(title: "Résultats",
+                                    count: isSearching ? nil : (results.isEmpty ? nil : results.count),
+                                    isLoading: isSearching,
+                                    bottomPadding: 0))
+                appendFoodRows(results, highlightWords: highlightWords, to: &rows)
+            }
+        }
+
+        rows.append(.attribution)
+        adapter.update(rows: rows, scrollToTop: scrollToTop)
+    }
+
+    private func appendFoodRows(_ items: [FoodItem], highlightWords: [String], to rows: inout [SearchTableRow]) {
+        let lastIndex = items.count - 1
+        for (index, item) in items.enumerated() {
+            let entry = logged[item.id]
+            let grams = entry?.grams ?? usualGrams(for: item)
+            rows.append(.food(
+                item: item,
+                grams: grams,
+                highlightWords: highlightWords,
+                isChecked: entry != nil,
+                showsSeparator: index < lastIndex
+            ))
+        }
+    }
+
+    private func prefetchHistoryIcons() {
+        var ids: [Int64] = []
+        func collect(_ items: [FoodItem]) {
+            for item in items where item.source == .openNutrition && item.fluent == nil && item.icon == nil {
+                if let ref = item.ref, let id = Int64(ref), FoodIconLoader.cachedIconNames(forFoodId: id) == nil {
+                    ids.append(id)
+                }
+            }
+        }
+        collect(snapshot.favoriteItems)
+        collect(snapshot.frequentItems)
+        collect(snapshot.recentItems)
+        guard !ids.isEmpty else { return }
+        iconPrefetchTask?.cancel()
+        iconPrefetchTask = Task { @MainActor [weak self] in
+            let changed = await FoodIconLoader.shared.prefetchIconNames(forFoodIds: ids)
+            guard changed, !Task.isCancelled, let self else { return }
+            self.adapter.refreshVisibleIcons()
+        }
+    }
+
+    private static var databaseHint: String {
+        let count = FoodDatabase.shared.isAvailable ? FoodDatabase.shared.count : 0
+        if count > 0 {
+            return "Plus de \(Formatters.number(Double(count / 1000 * 1000), maxFractionDigits: 0)) aliments, en français ou en anglais : « poulet », « yaourt grec », « banana »…"
+        }
+        return "Tapez le nom d'un aliment, en français ou en anglais."
+    }
+
+    nonisolated private static func matchingCustomFoods(
+        for text: String,
+        filter: SearchKindFilter,
+        indexed: [IndexedCustomFood]
+    ) -> [FoodItem] {
+        guard filter == .all, !text.isEmpty, !indexed.isEmpty else { return [] }
+        let words = FoodDatabase.tokens(of: text)
+            .filter { !FrenchFoodLexicon.stopWords.contains($0) }
+        guard !words.isEmpty else { return [] }
+        var matches: [FoodItem] = []
+        for entry in indexed {
+            if words.allSatisfy({ entry.haystack.contains($0) }) {
+                matches.append(entry.item)
+                if matches.count >= 10 { break }
+            }
+        }
+        return matches
+    }
+}
+
+/// Process-wide cache of derived search history (favorites, frequent at hour, recents, history
+/// counts, indexed custom foods) so reopening the search page does zero recomputation when
+/// `HomeStore` has not changed. Keeps only plain value types, never SwiftData objects.
+@MainActor
+private final class SearchHistoryCache {
+    static let shared = SearchHistoryCache()
+
+    private var lastHistory: [LoggedFood] = []
+    private var lastFavorites: [FoodItem] = []
+    private var lastCustomFoods: [FoodItem] = []
+    private var lastHour = -1
+    private var version = 0
+    private var cached = SearchHistorySnapshot()
+
+    private static func sameStorage<T>(_ a: [T], _ b: [T]) -> Bool {
+        a.count == b.count
+            && a.withUnsafeBufferPointer { $0.baseAddress } == b.withUnsafeBufferPointer { $0.baseAddress }
+    }
+
+    func snapshot(history: [LoggedFood], favorites: [FoodItem], customFoods: [FoodItem],
+                  hour: Int) -> (snapshot: SearchHistorySnapshot, version: Int) {
+        if hour == lastHour,
+           Self.sameStorage(history, lastHistory),
+           Self.sameStorage(favorites, lastFavorites),
+           Self.sameStorage(customFoods, lastCustomFoods) {
+            return (cached, version)
+        }
+
+        var customByRef: [String: FoodItem] = [:]
+        customByRef.reserveCapacity(customFoods.count)
+        for item in customFoods {
+            if let ref = item.ref, customByRef[ref] == nil { customByRef[ref] = item }
+        }
+        func currentItem(_ item: FoodItem) -> FoodItem {
+            guard item.source == .custom, let ref = item.ref else { return item }
+            return customByRef[ref] ?? item
+        }
+
+        let calendar = Calendar.current
+        let cutoff = calendar.startOfDay(for: .now).addingTimeInterval(-30 * 86_400)
+        var lastGrams: [String: Double] = [:]
+        lastGrams.reserveCapacity(min(history.count, 64))
+        var days: [String: Set<Date>] = [:]
+        var latestByHour: [String: FoodItem] = [:]
+        var counts: [Int64: Int] = [:]
+
+        // `HomeStore.history` is oldest-first; walk in reverse for newest-first order.
+        var recentSeenCount = 0
+        for entry in history.reversed() {
+            let key = entry.item.id
+            if recentSeenCount < 150 {
+                if lastGrams[key] == nil { lastGrams[key] = entry.grams }
+                if entry.item.source == .openNutrition, let id = entry.item.ref.flatMap({ Int64($0) }),
+                   counts[id] == nil, entry.time < cutoff {
+                    counts[id] = 1
+                }
+                recentSeenCount += 1
+            }
+            guard entry.time >= cutoff else { continue }
+            if entry.item.source == .openNutrition, let id = entry.item.ref.flatMap({ Int64($0) }) {
+                counts[id, default: 0] += 1
+            }
+            let entryHour = calendar.component(.hour, from: entry.time)
+            let difference = abs(entryHour - hour)
+            guard min(difference, 24 - difference) <= 2 else { continue }
+            days[key, default: []].insert(entry.day)
+            if latestByHour[key] == nil { latestByHour[key] = entry.item }
+        }
+
+        let ranked = days
+            .filter { $0.value.count >= 2 }
+            .sorted { lhs, rhs in
+                if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
+                return lhs.key < rhs.key
+            }
+        let frequent = ranked.prefix(5).compactMap { latestByHour[$0.key].map(currentItem) }
+
+        var seen = Set(frequent.map(\.id))
+        var recents: [FoodItem] = []
+        recents.reserveCapacity(20)
+        for entry in history.reversed().prefix(150) {
+            let key = entry.item.id
+            guard seen.insert(key).inserted else { continue }
+            recents.append(currentItem(entry.item))
+            if recents.count >= 20 { break }
+        }
+
+        let indexedCustom = customFoods.map { item in
+            IndexedCustomFood(
+                item: item,
+                haystack: FoodDatabase.tokens(of: item.name + " " + (item.brand ?? "")).joined(separator: " ")
+            )
+        }
+
+        var usual: [String: Double] = [:]
+        func resolveUsual(_ item: FoodItem) {
+            guard usual[item.id] == nil else { return }
+            usual[item.id] = Self.computeUsualGrams(for: item, recent: lastGrams)
+        }
+        for item in favorites { resolveUsual(item) }
+        for item in frequent { resolveUsual(item) }
+        for item in recents { resolveUsual(item) }
+
+        let built = SearchHistorySnapshot(
+            lastLoggedGrams: lastGrams,
+            favoriteItems: favorites,
+            frequentItems: frequent,
+            recentItems: recents,
+            loggedFoodCounts: counts,
+            indexedCustomFoods: indexedCustom,
+            usualGrams: usual
+        )
+        lastHistory = history
+        lastFavorites = favorites
+        lastCustomFoods = customFoods
+        lastHour = hour
+        version &+= 1
+        cached = built
+        return (built, version)
+    }
+
+    static func computeUsualGrams(for item: FoodItem, recent: [String: Double]) -> Double {
+        if item.source == .quickAdd { return 100 }
+        if let remembered = UserDefaults.standard.object(forKey: "lastGrams.\(item.id)") as? Double,
+           remembered > 0 {
+            return remembered
+        }
+        if let grams = recent[item.id], grams > 0 { return grams }
+        return item.defaultGrams
     }
 }
 
@@ -875,34 +982,22 @@ private struct LoggedSearchEntry {
     var grams: Double
 }
 
-private struct SearchSnapshotKey: Equatable {
-    let hour: Int
-    let recentCount: Int
-    let latestEntryID: UUID?
-    let latestEntryGrams: Double?
-    let monthCount: Int
-    let favoritesCount: Int
-    let firstFavoriteKey: String?
-    let customCount: Int
+private struct IndexedCustomFood: Sendable {
+    let item: FoodItem
+    let haystack: String
 }
 
 private struct SearchHistorySnapshot {
     var lastLoggedGrams: [String: Double] = [:]
-    /// Plain values: a favourite removed meanwhile must not be read again.
     var favoriteItems: [FoodItem] = []
     var frequentItems: [FoodItem] = []
     var recentItems: [FoodItem] = []
     var loggedFoodCounts: [Int64: Int] = [:]
-    var indexedCustomFoods: [(food: CustomFood, haystack: String)] = []
+    var indexedCustomFoods: [IndexedCustomFood] = []
     var usualGrams: [String: Double] = [:]
 }
 
-private struct SearchQueryKey: Equatable {
-    let text: String
-    let filter: SearchKindFilter
-}
-
-private enum SearchKindFilter: String, CaseIterable, Identifiable {
+private enum SearchKindFilter: String, CaseIterable, Identifiable, Sendable {
     case all, everyday, prepared, restaurant, grocery
 
     var id: String { rawValue }
@@ -947,63 +1042,6 @@ private enum SearchSheet: Identifiable {
         case .quickAdd: "quickAdd"
         case .add(let item): "add:\(item.id)"
         }
-    }
-}
-
-/// Section title ("Favoris", "Souvent à 9 h", "Récents").
-private struct SearchSectionHeader: View {
-    let title: String
-
-    var body: some View {
-        // MF: ~16 pt medium (cap 11.3 pt), not 17.
-        Text(title)
-            .font(Theme.font(16, .medium, relativeTo: .headline))
-            .foregroundStyle(Theme.textPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// List row style of the in-list section headers (no hairlines). MF: the first food row
-/// sits right under its heading (no bottom inset).
-private struct SearchHeaderRowStyle: ViewModifier {
-    var bottom: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            .listRowInsets(EdgeInsets(top: 18, leading: 16, bottom: bottom, trailing: 16))
-            .listRowBackground(Theme.raised)
-            .listRowSeparator(.hidden)
-    }
-}
-
-/// Big favorite tile: icon with a small white "+" badge, name below.
-private struct SearchFavoriteTile: View {
-    let item: FoodItem
-
-    var body: some View {
-        // MF: caption cap 13 pt under the "+" badge.
-        VStack(spacing: 3) {
-            FoodIconView(item: item, size: 40)
-                .frame(width: 56, height: 44, alignment: .topLeading)
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 28, height: 28)
-                        .background(Theme.raised2, in: Circle())
-                        // MF: the badge's left edge sits on the tile's centre line.
-                        .offset(x: -2, y: 2)
-                }
-            Text(item.name)
-                .font(Theme.font(12.5, .regular, relativeTo: .caption2))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: 88)
-        }
-        .frame(width: 92)
-        .contentShape(Rectangle())
     }
 }
 
