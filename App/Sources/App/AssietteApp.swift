@@ -153,7 +153,6 @@ enum AssietteStore {
 struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
-    @Query private var profiles: [UserProfile]
     @State private var didSetUpDemo = false
     @State private var lastRealTab: AppTab = .progress
     @State private var checkInPrompted = false
@@ -248,14 +247,11 @@ struct RootView: View {
             AddFlowView(request: request)
         }
         .slideCover(isPresented: $appState.showingCheckIn) {
-            if let profile = profiles.first {
-                CoachingCheckInView(profile: profile)
-            }
+            RootCheckIn()
         }
         .overlay(alignment: .top) { RootSlideReadout() }
         .overlay { if DemoSupport.showsWidget { DemoWidgetPreview() } }
         .slideCover(item: $appState.tool) { $0.page }
-        .modifier(OpenedBackupModifier(isReady: profiles.first?.hasCompletedOnboarding ?? false))
         .onOpenURL { url in
             if url.isFileURL { appState.openedFile = url; return }
             guard let tool = AppTool(url: url) else { return }
@@ -281,9 +277,7 @@ struct RootView: View {
                 await updates.checkIfStale()
             }
         }
-        .slideCover(isPresented: needsOnboarding) {
-            OnboardingView()
-        }
+        .modifier(RootProfileModifier())
     }
 
     /// Feather holds the signing certificate and the source: it re-signs and installs the new
@@ -306,17 +300,33 @@ struct RootView: View {
 
     /// Opens the weekly check-in once per launch when it is due.
     private func promptCheckInIfDue() {
-        guard !checkInPrompted, let profile = profiles.first,
+        guard !checkInPrompted, let profile = try? modelContext.fetch(FetchDescriptor<UserProfile>()).first,
               CoachingService.isCheckInDue(profile: profile) else { return }
         checkInPrompted = true
         appState.showingCheckIn = true
     }
+}
 
-    private var needsOnboarding: Binding<Bool> {
-        Binding(
-            get: { !(profiles.first?.hasCompletedOnboarding ?? false) },
-            set: { _ in }
-        )
+/// What depends on the profile. Apart from `RootView`: this query runs again at each save, and the root
+/// would then hand every tab its views once more.
+private struct RootProfileModifier: ViewModifier {
+    @Query private var profiles: [UserProfile]
+
+    func body(content: Content) -> some View {
+        let isReady = profiles.first?.hasCompletedOnboarding ?? false
+        content
+            .modifier(OpenedBackupModifier(isReady: isReady))
+            .slideCover(isPresented: Binding(get: { !isReady }, set: { _ in })) {
+                OnboardingView()
+            }
+    }
+}
+
+private struct RootCheckIn: View {
+    @Query private var profiles: [UserProfile]
+
+    var body: some View {
+        if let profile = profiles.first { CoachingCheckInView(profile: profile) }
     }
 }
 
