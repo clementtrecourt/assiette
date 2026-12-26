@@ -48,7 +48,7 @@ private struct NutritionReport: Encodable {
     var goal: NutritionGoal
     var days: [NutritionDay]
 
-    @MainActor static func build(_ context: ModelContext, revision: Int) throws -> Self {
+    static func build(_ context: ModelContext, revision: Int) throws -> Self {
         let now = Date()
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
@@ -277,13 +277,36 @@ enum NutritionSync {
         return revision
     }
 
+    /// Reads the whole history away from the main thread, with its own context on the same store.
+    private static func inBackground<Value: Sendable>(_ container: ModelContainer,
+                                                      _ work: @escaping @Sendable (ModelContext) throws -> Value) async throws -> Value {
+        try await Task.detached(priority: .utility) { try work(ModelContext(container)) }.value
+    }
+
+    private static func report(_ container: ModelContainer, revision: Int) async throws -> Data {
+        try await inBackground(container) { context in
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            return try encoder.encode(NutritionReport.build(context, revision: revision))
+        }
+    }
+
+    /// Everything on the phone, encoded, and the date written in it.
+    @MainActor static func archive(_ container: ModelContainer) async throws -> (data: Data, exportedAt: Date) {
+        let iconOverrides = FoodIconOverrides.shared.map
+        return try await inBackground(container) { context in
+            let backup = try ProfileBackupService.makeBackup(context: context, iconOverrides: iconOverrides)
+            return (try archiveEncoder().encode(backup), backup.exportedAt)
+        }
+    }
+
     @MainActor static func send(_ context: ModelContext, to destination: Destination) async throws {
         guard !sending else { throw URLError(.resourceUnavailable) }
         sending = true
         defer { sending = false }
+        // The background only sees what is in the store.
+        if context.hasChanges { try context.save() }
         let defaults = UserDefaults.standard
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
         let session = URLSession(configuration: .ephemeral,
                                  delegate: NutritionTransport(fingerprint: destination.url.fragment), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -313,10 +336,8 @@ enum NutritionSync {
             return data
         }
 
-        let report = try NutritionReport.build(context, revision: nextRevision())
-        _ = try await put(request(reportURL), encoder.encode(report), expecting: 204)
+        _ = try await put(request(reportURL), report(context.container, revision: nextRevision()), expecting: 204)
         if destination.archive {
-            let stable = archiveEncoder()
             let replyDecoder = JSONDecoder()
             replyDecoder.dateDecodingStrategy = .iso8601
             replyDecoder.userInfo[ProfileBackup.isStrict] = true
@@ -329,9 +350,8 @@ enum NutritionSync {
                                     forHTTPHeaderField: "X-Assiette-Ack-Status")
                 }
                 upload.setValue(String(nextRevision()), forHTTPHeaderField: "X-Assiette-Revision")
-                let archive = try ProfileBackupService.makeBackup(context: context)
-                let sent = try stable.encode(archive)
-                let data = try await put(upload, sent, expecting: 200)
+                let sent = try await archive(context.container)
+                let data = try await put(upload, sent.data, expecting: 200)
                 let reply = try replyDecoder.decode(Reply.self, from: data)
                 if let training = reply.training { TrainingWeek.save(training) }
                 guard let command = reply.command else {
@@ -340,8 +360,8 @@ enum NutritionSync {
                     break
                 }
                 guard command.id > 0, command.id != ack else { throw URLError(.cannotParseResponse) }
-                let outcome = try apply(command, sent: sent, exportedAt: archive.exportedAt,
-                                        context: context, encoder: stable)
+                let outcome = try apply(command, sent: sent.data, exportedAt: sent.exportedAt,
+                                        context: context, encoder: archiveEncoder())
                 defaults.set(command.id, forKey: ackKey)
                 defaults.set(outcome.rawValue, forKey: ackStatusKey)
             }

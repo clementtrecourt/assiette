@@ -16,19 +16,11 @@ enum HealthImport {
     /// already connected phone must request again once to see the new ones.
     static let readVersionKey = "health.readVersion"
     static let readVersion = 2
-    /// How far back the daily nutrition totals are read.
-    private static let historyYears = 5
 
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
     private static let store = HKHealthStore()
     private static let massType = HKQuantityType(.bodyMass)
-    private static let nutritionTypes: [(type: HKQuantityType, unit: HKUnit)] = [
-        (HKQuantityType(.dietaryEnergyConsumed), .kilocalorie()),
-        (HKQuantityType(.dietaryProtein), .gram()),
-        (HKQuantityType(.dietaryCarbohydrates), .gram()),
-        (HKQuantityType(.dietaryFatTotal), .gram()),
-    ]
 
     struct Summary {
         var newWeights: Int
@@ -39,7 +31,7 @@ enum HealthImport {
     /// Shows the Health permission sheet (only once: iOS never tells whether reading was allowed).
     static func requestAccess() async throws {
         var types: Set<HKObjectType> = [massType]
-        for item in nutritionTypes { types.insert(item.type) }
+        for item in HealthNutrition.types { types.insert(item.type) }
         types.formUnion(HealthRecovery.readTypes)
         try await store.requestAuthorization(toShare: [], read: types)
         UserDefaults.standard.set(readVersion, forKey: readVersionKey)
@@ -49,8 +41,8 @@ enum HealthImport {
     @discardableResult
     static func sync(context: ModelContext) async throws -> Summary {
         let weights = try await importWeights(context: context)
-        let days = try await importNutrition(context: context)
-        try context.save()
+        if context.hasChanges { try context.save() }
+        let days = try await HealthNutrition.sync(from: store, into: context.container)
         // Only now that the weigh-ins are saved can the next sync start after them.
         if let anchor = weights.anchor,
            let data = try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
@@ -88,6 +80,7 @@ enum HealthImport {
         }
         let query = HKAnchoredObjectQueryDescriptor(predicates: [.quantitySample(type: massType)], anchor: saved)
         let result = try await query.result(for: store)
+        guard !result.addedSamples.isEmpty else { return (0, result.newAnchor) }
 
         let calendar = Calendar.current
         func key(_ date: Date, _ kg: Double) -> String {
@@ -104,19 +97,30 @@ enum HealthImport {
         }
         return (added, result.newAnchor)
     }
+}
 
-    // MARK: Nutrition
+/// Daily nutrition totals. Not tied to the main thread: years of days are read again each time the app
+/// opens.
+private enum HealthNutrition {
+    static let types: [(type: HKQuantityType, unit: HKUnit)] = [
+        (HKQuantityType(.dietaryEnergyConsumed), .kilocalorie()),
+        (HKQuantityType(.dietaryProtein), .gram()),
+        (HKQuantityType(.dietaryCarbohydrates), .gram()),
+        (HKQuantityType(.dietaryFatTotal), .gram()),
+    ]
+    /// How far back the totals are read.
+    private static let historyYears = 5
 
-    /// Replaces the `HealthDay` rows with Health's daily sums (Health merges overlapping sources).
+    /// Brings the `HealthDay` rows in line with Health's daily sums (Health merges overlapping sources).
     /// Returns the number of days with calories.
-    private static func importNutrition(context: ModelContext) async throws -> Int {
+    static func sync(from store: HKHealthStore, into container: ModelContainer) async throws -> Int {
         let calendar = Calendar.current
         let end = calendar.startOfDay(for: .now).adding(days: 1)
         guard let start = calendar.date(byAdding: .year, value: -historyYears, to: end) else { return 0 }
         let range = HKQuery.predicateForSamples(withStart: start, end: end)
 
         var totals: [Date: [Double?]] = [:]
-        for (index, item) in nutritionTypes.enumerated() {
+        for (index, item) in types.enumerated() {
             let query = HKStatisticsCollectionQueryDescriptor(
                 predicate: .quantitySample(type: item.type, predicate: range),
                 options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(day: 1))
@@ -124,10 +128,13 @@ enum HealthImport {
             for statistics in collection.statistics() {
                 guard let sum = statistics.sumQuantity() else { continue }
                 let day = calendar.startOfDay(for: statistics.startDate)
-                totals[day, default: Array(repeating: nil, count: nutritionTypes.count)][index] = sum.doubleValue(for: item.unit)
+                totals[day, default: Array(repeating: nil, count: types.count)][index] = sum.doubleValue(for: item.unit).rounded()
             }
         }
+        return try write(totals, into: ModelContext(container))
+    }
 
+    private static func write(_ totals: [Date: [Double?]], into context: ModelContext) throws -> Int {
         var existing: [Date: HealthDay] = [:]
         for row in try context.fetch(FetchDescriptor<HealthDay>()) {
             if existing[row.day] != nil { context.delete(row) } else { existing[row.day] = row }
@@ -135,22 +142,23 @@ enum HealthImport {
         var count = 0
         for (day, values) in totals {
             guard let kcal = values[0], kcal > 0 else { continue }
-            let row = existing.removeValue(forKey: day) ?? {
-                let created = HealthDay(day: day, kcal: kcal)
-                context.insert(created)
-                return created
-            }()
-            row.kcal = kcal.rounded()
-            row.protein = values[1].map { $0.rounded() }
-            row.carbs = values[2].map { $0.rounded() }
-            row.fat = values[3].map { $0.rounded() }
             count += 1
+            let known = existing.removeValue(forKey: day)
+            // Left alone when nothing changed: each save sends everything to the server again.
+            if let known, [known.kcal, known.protein, known.carbs, known.fat] == values { continue }
+            let row = known ?? HealthDay(day: day, kcal: kcal)
+            if known == nil { context.insert(row) }
+            row.kcal = kcal
+            row.protein = values[1]
+            row.carbs = values[2]
+            row.fat = values[3]
         }
         // Health answers with nothing at all, and no error, when reading is not allowed: only what lies
         // inside the period it knows about can be called stale.
         if let first = totals.keys.min() {
             for stale in existing.values where stale.day >= first { context.delete(stale) }
         }
+        if context.hasChanges { try context.save() }
         return count
     }
 }
@@ -182,12 +190,13 @@ struct HealthSyncModifier: ViewModifier {
 struct HealthImportSettings: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-    @Query private var healthDays: [HealthDay]
-    @Query private var weights: [WeightEntry]
     @AppStorage(HealthImport.enabledKey) private var enabled = false
     @AppStorage(HealthImport.lastSyncKey) private var lastSync = 0.0
     @AppStorage(HealthImport.statusKey) private var status = ""
 
+    /// Read again after each sync: it writes from the background, which a query may miss on iOS 17.
+    @State private var healthDays: [Date] = []
+    @State private var weightCount = 0
     @State private var syncing = false
     @State private var lastSummary: HealthImport.Summary?
     @State private var engineExpenditure: Double?
@@ -221,7 +230,7 @@ struct HealthImportSettings: View {
                     Section {
                         InfoRow(label: "Jours de repas", value: "\(healthDays.count)")
                         InfoRow(label: "Jours de récupération", value: "\(recoveryCount)")
-                        InfoRow(label: "Pesées dans Assiette", value: "\(weights.count)")
+                        InfoRow(label: "Pesées dans Assiette", value: "\(weightCount)")
                         if let range = importedRange { InfoRow(label: "Période", value: range) }
                     } header: {
                         FormHeader("Données importées")
@@ -237,7 +246,7 @@ struct HealthImportSettings: View {
         .appForm()
         .keyboardBar { ProfileKeyboard.dismiss() }
         .navigationTitle("Apple Santé")
-        .task(id: "\(healthDays.count)|\(weights.count)|\(profile?.expenditureAnchorKcal ?? 0)") {
+        .task(id: "\(lastSync)|\(profile?.expenditureAnchorKcal ?? 0)") {
             await refreshEstimate()
         }
     }
@@ -279,6 +288,8 @@ struct HealthImportSettings: View {
     }
 
     private func refreshEstimate() async {
+        healthDays = ((try? context.fetch(FetchDescriptor<HealthDay>())) ?? []).map(\.day)
+        weightCount = (try? context.fetchCount(FetchDescriptor<WeightEntry>())) ?? 0
         guard profile != nil else { return }
         let snapshot = await CoachingStore.shared.current(context)
         engineExpenditure = snapshot.isEmpty ? nil : snapshot.expenditure
@@ -287,8 +298,7 @@ struct HealthImportSettings: View {
     // MARK: Sync
 
     private var importedRange: String? {
-        let days = healthDays.map(\.day)
-        guard let first = days.min(), let last = days.max() else { return nil }
+        guard let first = healthDays.min(), let last = healthDays.max() else { return nil }
         let style = Date.FormatStyle.dateTime.day().month(.abbreviated).year()
         return "\(first.formatted(style)) – \(last.formatted(style))"
     }

@@ -348,6 +348,11 @@ enum ProfileBackupService {
     // MARK: - Build
 
     static func makeBackup(context: ModelContext) throws -> ProfileBackup {
+        try makeBackup(context: context, iconOverrides: FoodIconOverrides.shared.map)
+    }
+
+    /// From any thread, with a context of that thread.
+    nonisolated static func makeBackup(context: ModelContext, iconOverrides: [String: String]) throws -> ProfileBackup {
         let entries = try context.fetch(FetchDescriptor<JournalEntry>(
             sortBy: [SortDescriptor(\JournalEntry.day), SortDescriptor(\JournalEntry.createdAt)]))
         let weights = try context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\WeightEntry.date)]))
@@ -365,7 +370,7 @@ enum ProfileBackupService {
         backup.recoveryDays = recovery.isEmpty ? nil : recovery
         backup.programPreferences = ProgramPreferences.current
         backup.weekdayCalorieTargets = WeekdayCalorieTargets.current.values
-        backup.plan = PlanStore.shared.plan
+        backup.plan = .stored()
         backup.settings = ProfileBackup.settingKeys.reduce(into: [String: Bool]()) { result, key in
             if let value = UserDefaults.standard.object(forKey: key) as? Bool { result[key] = value }
         }
@@ -415,7 +420,7 @@ enum ProfileBackupService {
                                   proteinTarget: r.proteinTarget, carbsTarget: r.carbsTarget,
                                   fatTarget: r.fatTarget)
         }
-        backup.iconOverrides = FoodIconOverrides.shared.map
+        backup.iconOverrides = iconOverrides
         return backup
     }
 

@@ -4,7 +4,7 @@ import HealthKit
 /// Recovery data read from Apple Health (sleep, HRV, resting heart rate, activity) for the
 /// server's weekly fatigue check. Kept in a JSON file rather than SwiftData: it is a cache of
 /// Health that is re-read at any time, never edited in the app, and only sent with the archive.
-@MainActor
+/// Not tied to the main thread: this runs each time the app opens.
 enum HealthRecovery {
     /// Read on the first sync; later syncs re-read only the last days (Health edits them late).
     private static let historyDays = 365
@@ -33,18 +33,18 @@ enum HealthRecovery {
 
     // MARK: Store
 
-    private nonisolated static var fileURL: URL {
+    private static var fileURL: URL {
         URL.applicationSupportDirectory.appending(path: "recovery-days.json")
     }
 
-    nonisolated static func stored() -> [RecoveryDay] {
+    static func stored() -> [RecoveryDay] {
         guard let data = try? Data(contentsOf: fileURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return (try? decoder.decode([RecoveryDay].self, from: data)) ?? []
     }
 
-    private nonisolated static func save(_ days: [RecoveryDay]) throws {
+    private static func save(_ days: [RecoveryDay]) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .sortedKeys
@@ -52,7 +52,7 @@ enum HealthRecovery {
         try encoder.encode(days).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    nonisolated static func erase() {
+    static func erase() {
         try? FileManager.default.removeItem(at: fileURL)
     }
 
