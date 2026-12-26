@@ -15,7 +15,26 @@ final class InlineLoggingTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "lastGrams.\(rice.id)")
     }
 
-    /// The docked keypad writes to the journal at each digit: what stays must be the last reading.
+    /// Digits are written at the first pause: leaving earlier must not lose them, nor write them twice
+    /// or in another food.
+    func testDigitsStillWaitingAreWrittenWhenTheKeypadLeaves() {
+        var written: [String] = []
+        let state = AppState()
+        state.openKeypad(KeypadSession(id: "a", onChange: { _, _ in }, onLeave: { written.append("left a") }))
+        KeypadWriter.write("a") { written.append("a 1") }
+        KeypadWriter.write("a") { written.append("a 15") }
+        XCTAssertEqual(written, [], "nothing at each digit")
+        state.closeKeypad()
+        KeypadWriter.flush()
+        XCTAssertEqual(written, ["a 15", "left a"])
+        KeypadWriter.write("b") { written.append("b 2") }
+        KeypadWriter.write("c") { written.append("c 3") }
+        XCTAssertEqual(written.last, "b 2", "another food: the first one is written before")
+        KeypadWriter.flush()
+        XCTAssertEqual(written.last, "c 3")
+    }
+
+    /// The docked keypad writes to the journal what was typed: what stays must be the last reading.
     func testTypingOnTheKeypadCorrectsTheEntry() throws {
         let context = try store()
         let id = QuickLog.add(rice, grams: 470, at: .now, in: context)

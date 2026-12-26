@@ -1,8 +1,36 @@
 import SwiftUI
 import UIKit
 
-/// A number being typed on the keypad docked at the bottom of a screen. What is typed applies at
-/// once through `onChange`: there is no validation step, only a way back.
+/// What the keypad still has to write. "150" would otherwise be saved as 1, 15, then 150, and every
+/// screen worked out three times: the keys answer at once, the journal follows at the first pause.
+@MainActor
+enum KeypadWriter {
+    static let pause = 0.25
+    private static var waiting: (id: String, write: () -> Void)?
+    private static var timer: Task<Void, Never>?
+
+    static func write(_ id: String, _ write: @escaping () -> Void) {
+        if waiting?.id != id { flush() }
+        waiting = (id, write)
+        timer?.cancel()
+        timer = Task {
+            try? await Task.sleep(for: .seconds(pause))
+            if !Task.isCancelled { flush() }
+        }
+    }
+
+    /// Before anything that ends the typing or reads what was typed.
+    static func flush() {
+        timer?.cancel()
+        timer = nil
+        guard let last = waiting else { return }
+        waiting = nil
+        last.write()
+    }
+}
+
+/// A number being typed on the keypad docked at the bottom of a screen. What is typed applies through
+/// `onChange` at the first pause: there is no validation step, only a way back.
 struct KeypadSession {
     /// What is being edited ("weight", "food:…", "entry:…", "day:3"), for the screens to highlight.
     let id: String
@@ -69,6 +97,7 @@ struct UndoStrip: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button("Annuler") {
+                    KeypadWriter.flush()
                     notice.action()
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.quick) { self.notice = nil }
@@ -126,6 +155,8 @@ struct DockKeypad: View {
             .background(Theme.raised)
             .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: Theme.hairline) }
             .transition(.move(edge: .bottom))
+            // Closed from the page rather than by its own key.
+            .onDisappear { KeypadWriter.flush() }
         }
     }
 
@@ -167,10 +198,11 @@ struct DockKeypad: View {
 
     private func apply(_ next: KeypadSession) {
         session = next
-        next.onChange(next.digits, next.isLiteral)
+        KeypadWriter.write(next.id) { next.onChange(next.digits, next.isLiteral) }
     }
 
     private func close() {
+        KeypadWriter.flush()
         let closing = session
         withAnimation(.quick) { session = nil }
         closing?.onClose()

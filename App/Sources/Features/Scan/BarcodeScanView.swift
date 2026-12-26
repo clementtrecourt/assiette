@@ -354,6 +354,7 @@ struct BarcodeScanView: View {
         case .chain(let chain):
             ScanChainCard(chain: chain, keypad: $keypad,
                           onPortion: {
+                              KeypadWriter.flush()
                               keypad = nil
                               setQuantity($0)
                           },
@@ -447,6 +448,7 @@ struct BarcodeScanView: View {
 
     private func switchMode(to newMode: ScanMode) {
         guard newMode != mode else { return }
+        KeypadWriter.flush()
         lookupTask?.cancel()
         labelTask?.cancel()
         phase = .scanning
@@ -518,6 +520,7 @@ struct BarcodeScanView: View {
     }
 
     private func undoChain() {
+        KeypadWriter.flush()
         if let id = chain?.entryID { QuickLog.delete([id], in: modelContext) }
         withAnimation(.quick) {
             chain = nil
@@ -532,6 +535,8 @@ struct BarcodeScanView: View {
         let code = raw.filter { $0.isASCII && $0.isNumber }
         guard !code.isEmpty else { return }
         if !force && (phase != .scanning || code == handledCode) { return }
+        // The digits still waiting belong to the product before.
+        KeypadWriter.flush()
         chain = nil
         keypad = nil
         detectionCount += 1

@@ -206,6 +206,7 @@ struct RootView: View {
         .background(RootTabBarExtraHeight(extra: 7) { appState.showingShortcuts = true })
         .animation(.easeOut(duration: 0.25), value: updates.available)
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { KeypadWriter.flush() }
             if phase == .background { leftAt = .now }
             if phase == .active {
                 appState.rollOver()

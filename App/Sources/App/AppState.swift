@@ -92,6 +92,7 @@ final class AppState {
     /// Closes without running `onClose`, which stands for the user pressing the close key.
     func closeKeypad() {
         guard let closing = keypad else { return }
+        KeypadWriter.flush()
         withAnimation(.quick) { keypad = nil }
         closing.onLeave()
     }

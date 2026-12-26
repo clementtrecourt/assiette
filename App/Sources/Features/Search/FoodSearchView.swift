@@ -225,6 +225,7 @@ struct FoodSearchView: View {
     }
 
     private func toggle(_ item: FoodItem, grams: Double) {
+        KeypadWriter.flush()
         if let entry = controller.loggedEntry(for: item.id) {
             QuickLog.delete([entry.entryID], in: modelContext)
             controller.unmarkLogged(itemID: item.id)
@@ -252,6 +253,8 @@ struct FoodSearchView: View {
     /// Logs one food at the context time. The field empties for the next one, and the keypad takes
     /// the place of the keyboard to correct the quantity.
     private func log(_ item: FoodItem, grams: Double) {
+        // The digits still waiting belong to the food before.
+        KeypadWriter.flush()
         let context = modelContext
         let id = QuickLog.add(item, grams: grams, at: self.context, in: context)
         let typed = controller.query
