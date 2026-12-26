@@ -29,6 +29,10 @@ struct DashboardLogger: View {
     /// Two rows of four fit above the search bar; the third shows after a short scroll.
     private static let tiles = 12
 
+    /// The foods must not move while one of them is being typed. The weigh-in does not hold them:
+    /// it opens with the page in the morning, when they are still those of the evening before.
+    private var isTypingFood: Bool { appState.keypad.map { $0.id != WeighInCard.keypadID } ?? false }
+
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 10) {
             if UsualBreakfast.isPending(entries, now: DemoSupport.now) { breakfast }
@@ -49,8 +53,9 @@ struct DashboardLogger: View {
             suggestions
         }
         .onAppear { if rows.isEmpty { refresh() } }
+        .onChange(of: entries.isEmpty) { _, _ in if rows.isEmpty { refresh() } }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, appState.keypad == nil else { return }
+            guard phase == .active, !isTypingFood else { return }
             logged = [:]
             refresh()
         }
@@ -58,7 +63,7 @@ struct DashboardLogger: View {
             // The foods follow the clock while the app stays open, but never move under a finger.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled, appState.keypad == nil, appState.sliding == nil, appState.undo == nil,
+                guard !Task.isCancelled, !isTypingFood, appState.sliding == nil, appState.undo == nil,
                       Calendar.current.component(.hour, from: DemoSupport.now) != rankedHour else { continue }
                 logged = [:]
                 withAnimation(.quick) { refresh() }
