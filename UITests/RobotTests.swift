@@ -98,14 +98,17 @@ final class JournalRobot: RobotCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'tofu' AND NOT label BEGINSWITH 'Noter '")).firstMatch
         tap(row, "first result")
         see(app.buttons["Ajouter et continuer"], "the quantity screen")
+        gone(app.keyboards.firstMatch, "the system keyboard under the keypad")
         tap("Retour")
         XCTAssertEqual(app.textFields["Rechercher un aliment"].value as? String, "tofu")
+        see(app.keyboards.firstMatch, "the keyboard back with the search")
         tap(row, "first result again")
         key("150")
         tap("Ajouter et continuer")
         let field = app.textFields["Rechercher un aliment"]
         see(field, "the search")
         XCTAssertNotEqual(field.value as? String, "tofu", "ready for the next food")
+        see(app.keyboards.firstMatch, "the keyboard for the next food")
     }
 
     func testTheMealChosenAboveIsTheOneLogged() {

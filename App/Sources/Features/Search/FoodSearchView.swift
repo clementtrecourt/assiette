@@ -228,12 +228,12 @@ struct FoodSearchView: View {
         .onChange(of: returns) { _, _ in
             guard refocusAfterSheet else { return }
             refocusAfterSheet = false
-            isSearchFocused = true
+            refocus()
         }
         .onChange(of: restarts) { _, _ in
             refocusAfterSheet = false
             query = ""
-            isSearchFocused = true
+            refocus()
         }
         .onChange(of: customFoods.count) { _, _ in
             // A food created from this screen shows up without retyping.
@@ -779,6 +779,14 @@ struct FoodSearchView: View {
                 undo = nil
                 QuickLog.setGrams(value ?? grams, of: id, in: context)
             }
+        }
+    }
+
+    /// Once the field is enabled again: it was disabled under the quantity screen.
+    private func refocus() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(80))
+            isSearchFocused = true
         }
     }
 

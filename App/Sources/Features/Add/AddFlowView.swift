@@ -107,7 +107,8 @@ struct AddFlowView: View {
                         }
                 }
                 .opacity(openedItem == nil ? 1 : 0)
-                .allowsHitTesting(openedItem == nil)
+                // Its search field must not keep, or take, the keyboard while the quantity is typed.
+                .disabled(openedItem != nil)
                 .accessibilityHidden(openedItem != nil)
                 if let openedItem {
                     // MF: no grabber on the quantity screen, its "< title" row sits right under the panel top.
