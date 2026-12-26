@@ -148,8 +148,9 @@ final class JournalRobot: RobotCase {
     func testQuantityCorrectedInTheJournalThenDeletedAndBack() {
         tab("Journal")
         let banana = element(startingWith: "Changer la quantité de Banane")
-        for _ in 0..<8 where !banana.exists || !banana.isHittable { app.swipeDown() }
-        if !banana.exists { app.swipeUp() }
+        // Clear of the header: where the timeline starts depends on the time, and half hidden the food
+        // counts as reachable while the tap lands on the header.
+        for _ in 0..<8 where !banana.exists || banana.frame.minY < 200 { app.swipeDown(velocity: .slow) }
         tap(banana, "banana's quantity")
         key("90")
         tap("OK")
