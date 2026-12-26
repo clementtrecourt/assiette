@@ -52,6 +52,21 @@ Files marked [DONE] are the shared core. **Do not modify them** — if you belie
 change is truly required, implement a workaround in your own files and mention it in your
 final report.
 
+## Speed
+
+A real journal holds years of weigh-ins; the demo one holds 30 days and hides what grows with the history.
+
+* The whole history is only read in the background: `CoachingStore.shared` (engine results for every
+  screen), `NutritionSync` (report and archive) and `HealthNutrition` each use their own `ModelContext`.
+  A `@Query` of a screen is bounded by a date or a `fetchLimit`.
+* Food logged today never changes the engine: `DashboardDigest.engineKey` leaves it out. A change of past
+  weigh-ins, exceptions or backups calls `CoachingStore.shared.refresh()` itself.
+* Work out once per change of the data (`DashboardDigest`), then draw. What follows a finger or a key
+  (`appState.keypad`, `appState.sliding`) is read by a small view of its own, never by a whole page.
+* Never keep a SwiftData object in `@State`: read after its deletion, it crashes. Keep plain values.
+* `gh workflow run build.yml --ref BRANCH -f job=bench -f shots=OTHER_BRANCH` times everyday gestures on
+  both builds, on the same machine, with a three-year journal (`App/Sources/App/PerfBench.swift`).
+
 ## Rules for every feature file
 
 * Only create/edit files inside the folders you own.
