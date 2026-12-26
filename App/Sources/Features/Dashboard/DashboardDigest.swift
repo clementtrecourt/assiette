@@ -96,8 +96,9 @@ struct DashboardDigest {
     /// Changes with what the engine reads, apart from the changes that ask for a refresh themselves
     /// (weigh-ins, exceptions, imports).
     var engineKey: String {
-        [today.timeIntervalSinceReferenceDate, pastKcal, Double(estimatedKcal), loggedDays.contains(true) ? 1 : 0, weights.last?.kg ?? 0, Double(weights.count),
-         profile?.calorieTarget ?? 0, profile?.initialExpenditure ?? 0, profile?.expenditureAnchorKcal ?? 0]
-            .map { "\($0)" }.joined(separator: "|")
+        let past: [Double] = [today.timeIntervalSinceReferenceDate, pastKcal, Double(estimatedKcal), loggedDays.contains(true) ? 1 : 0]
+        let weighIns: [Double] = [weights.last?.kg ?? 0, Double(weights.count)]
+        let program: [Double] = [profile?.calorieTarget ?? 0, profile?.initialExpenditure ?? 0, profile?.expenditureAnchorKcal ?? 0]
+        return (past + weighIns + program).map { String($0) }.joined(separator: "|")
     }
 }
