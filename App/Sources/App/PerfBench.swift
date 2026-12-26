@@ -105,6 +105,17 @@ enum PerfBench {
             await scroll("scroll the results #\(visit)")
             await step("close the search #\(visit)", wait: 0.6) { appState.addFlow = nil }
         }
+        // What follows each save when the server sync is on. The report is built, then not sent: this
+        // phone is paired with no server.
+        for index in 0..<3 {
+            _ = monitor.take()
+            let nowhere = NutritionSync.Destination(url: URL(string: "https://127.0.0.1/api/nutrition/snapshot")!, token: "", archive: true)
+            try? await NutritionSync.send(context, to: nowhere)
+            _ = try? NutritionSync.archiveEncoder().encode(ProfileBackupService.makeBackup(context: context))
+            await pause(0.3)
+            results["server sync after a save #\(index)"] = monitor.take()
+        }
+
         // Leaves the store as it was for the next run.
         QuickLog.delete(ids, in: context)
     }
