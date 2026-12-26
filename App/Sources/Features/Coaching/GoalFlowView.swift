@@ -295,7 +295,8 @@ struct GoalFlowView: View {
             CoachingService.refreshTargets(profile: profile, context: modelContext)
         }
         savedTick += 1
-        page = .program
+        // Editing the goal keeps the program as it is; a new goal goes on with its program.
+        if isNew { page = .program } else { dismiss() }
     }
 }
 

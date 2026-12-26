@@ -24,6 +24,8 @@ struct FoodSearchView: View {
 
     @Query(sort: \FavoriteFood.createdAt, order: .reverse) private var favorites: [FavoriteFood]
     @Query(FoodSearchView.recentDescriptor) private var recentEntries: [JournalEntry]
+    /// Bumped by the add flow after "Continuer": empties the field for the next food.
+    private let restarts: Int
     /// Entries of the last 30 days, for "Souvent à 9 h".
     @Query private var monthEntries: [JournalEntry]
     @Query(sort: \CustomFood.name) private var customFoods: [CustomFood]
@@ -57,15 +59,16 @@ struct FoodSearchView: View {
 
     /// Embedded in the add sheet: no navigation bar; `onLogged` closes the sheet,
     /// `onQuickAdd` switches to the quick add mode.
-    init(embeddedIn context: LogContext, onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
-        self.init(context: context, isSheet: true, isEmbedded: true, onLogged: onLogged, onQuickAdd: onQuickAdd)
+    init(embeddedIn context: LogContext, restarts: Int = 0, onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
+        self.init(context: context, isSheet: true, isEmbedded: true, restarts: restarts, onLogged: onLogged, onQuickAdd: onQuickAdd)
     }
 
-    private init(context: LogContext, isSheet: Bool, isEmbedded: Bool,
+    private init(context: LogContext, isSheet: Bool, isEmbedded: Bool, restarts: Int = 0,
                  onLogged: (() -> Void)?, onQuickAdd: (() -> Void)?) {
         self.initialContext = context
         self.isSheet = isSheet
         self.isEmbedded = isEmbedded
+        self.restarts = restarts
         self.onLogged = onLogged
         self.onQuickAdd = onQuickAdd
         _context = State(initialValue: context)
@@ -140,7 +143,13 @@ struct FoodSearchView: View {
                 if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
                 return lhs.key < rhs.key
             }
-        return ranked.prefix(5).compactMap { latest[$0.key]?.item }
+        return ranked.prefix(5).compactMap { latest[$0.key].map { current($0.item) } }
+    }
+
+    /// Personal foods and recipes with the values they have now, not those of the last time.
+    private func current(_ item: FoodItem) -> FoodItem {
+        guard item.source == .custom, let ref = item.ref else { return item }
+        return customFoods.first { $0.id.uuidString == ref }?.item ?? item
     }
 
     /// Distinct items of the latest journal entries (most recent first), skipping `excluded` keys.
@@ -150,7 +159,7 @@ struct FoodSearchView: View {
         for entry in recentEntries {
             let key = FoodSearchView.key(of: entry)
             guard seen.insert(key).inserted else { continue }
-            items.append(entry.item)
+            items.append(current(entry.item))
             if items.count >= 20 { break }
         }
         return items
@@ -213,6 +222,10 @@ struct FoodSearchView: View {
             isSearchFocused = true
         }
         .onChange(of: initialContext) { _, newValue in context = newValue }
+        .onChange(of: restarts) { _, _ in
+            query = ""
+            isSearchFocused = true
+        }
         .onChange(of: customFoods.count) { _, _ in
             // A food created from this screen shows up without retyping.
             customResults = matchingCustomFoods(for: searchedText)
@@ -531,7 +544,7 @@ struct FoodSearchView: View {
     }
 
     private func favoriteTile(_ favorite: FavoriteFood, recent: [String: Double]) -> some View {
-        let item = favorite.item
+        let item = current(favorite.item)
         let grams = usualGrams(for: item, recent: recent)
         return Button {
             log(item, grams: grams)
@@ -732,7 +745,9 @@ struct FoodSearchView: View {
 
     /// Return key: opens the first result.
     private func submit() {
-        if let first = results.first, !trimmedQuery.isEmpty { open(first) }
+        // Only results of the text on screen, in the order they are shown.
+        guard !trimmedQuery.isEmpty, searchedText == trimmedQuery else { return }
+        if let first = customResults.first?.item ?? results.first { open(first) }
     }
 
     /// Logs one food at the context time. The field empties for the next one, and the keypad takes
@@ -890,7 +905,7 @@ private struct SearchFavoriteTile: View {
 }
 
 /// Trailing round "+" of a row; white with a check when the row is selected.
-private struct SearchCheckCircle: View {
+struct SearchCheckCircle: View {
     let isOn: Bool
 
     var body: some View {

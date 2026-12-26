@@ -234,7 +234,7 @@ enum NutritionSync {
             var current = try ProfileBackupService.makeBackup(context: context)
             current.exportedAt = exportedAt
             guard try encoder.encode(current) == sent else { return .conflict }
-            try ProfileBackupService.importBackup(replacement, mode: .replace, context: context)
+            try ProfileBackupService.importBackup(replacement, mode: .replace, context: context, rereadsHealth: false)
             return .applied
         default:
             return .invalid
@@ -319,6 +319,7 @@ enum NutritionSync {
             let stable = archiveEncoder()
             let replyDecoder = JSONDecoder()
             replyDecoder.dateDecodingStrategy = .iso8601
+            replyDecoder.userInfo[ProfileBackup.isStrict] = true
             while true {
                 let ack = defaults.integer(forKey: ackKey)
                 var upload = request(archiveURL)
@@ -366,7 +367,7 @@ enum NutritionSync {
         guard let destination else { return }
         do {
             let context = ModelContext(AssietteStore.container)
-            WidgetInbox.collect(into: context)
+            if !WidgetInbox.collect(into: context).isEmpty { await WidgetFeedBuilder.refresh(context) }
             try await send(context, to: destination)
         } catch {
             UserDefaults.standard.set("En attente · \(error.localizedDescription)", forKey: statusKey)

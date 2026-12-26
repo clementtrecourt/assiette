@@ -13,6 +13,7 @@ struct RecipeEditor: View {
     @Environment(\.slideCover) private var slideCover
 
     private let recipe: CustomFood?
+    private let onSaved: ((CustomFood) -> Void)?
 
     @State private var name: String
     @State private var servingsText: String
@@ -26,7 +27,8 @@ struct RecipeEditor: View {
     @State private var addedTick = 0
     @FocusState private var focused: RecipeEditorField?
 
-    init(recipe: CustomFood?) {
+    init(recipe: CustomFood?, onSaved: ((CustomFood) -> Void)? = nil) {
+        self.onSaved = onSaved
         self.recipe = recipe
         if let recipe {
             let items = recipe.ingredients
@@ -295,6 +297,7 @@ struct RecipeEditor: View {
         target.isLiquid = false
         try? modelContext.save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        onSaved?(target)
         dismiss()
     }
 

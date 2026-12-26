@@ -45,6 +45,8 @@ final class AppState {
     var selectedTab: AppTab = .progress
     /// Day shown in the journal (start of day).
     var selectedDay: Date = .now.startOfDay
+    /// Today, as far as the screens know: moved by `rollOver`, so that they all change together.
+    private(set) var today: Date = .now.startOfDay
 
     /// Add sheet currently presented by RootView (nil = none).
     var addFlow: AddFlowRequest?
@@ -66,8 +68,16 @@ final class AppState {
     /// as on the reference app.
     var dashboardDetailShown = false
 
-    /// Context for adding food: the selected journal day + meal suggested by the clock.
-    var addTabContext: LogContext { LogContext(day: selectedDay, meal: .suggested()) }
+    /// Context for adding food: the day on screen in the journal, today from the other tabs.
+    var addTabContext: LogContext { LogContext(day: selectedTab == .today ? selectedDay : .now.startOfDay, meal: .suggested()) }
+
+    /// After midnight or on return to the app. The journal follows when it showed the day that just
+    /// ended; `returnsToToday` also leaves an older day looked up long ago.
+    func rollOver(now: Date = .now, returnsToToday: Bool = false) {
+        let day = now.startOfDay
+        if returnsToToday || (day != today && selectedDay == today) { selectedDay = day }
+        if day != today { today = day }
+    }
 
     func openKeypad(_ session: KeypadSession) {
         closeKeypad()

@@ -20,13 +20,20 @@ struct RemainingToday {
         guard let profile = try context.fetch(FetchDescriptor<UserProfile>(sortBy: [SortDescriptor(\.createdAt)])).first else { return nil }
         let start = Date.now.startOfDay.adding(days: -7)
         let entries = try context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start }))
+        let overrides = try Self.overrides(profile: profile, entries: entries, context: context)
+        self.init(profile: profile, entries: entries, overrides: overrides)
+    }
+
+    /// Targets with this week's balance, as `WeekBalanceModifier` gives them to the screens.
+    static func overrides(profile: UserProfile, entries: [JournalEntry], context: ModelContext) throws -> WeekdayCalorieTargets {
         var overrides = WeekdayCalorieTargets.current
         if PlanStore.shared.plan.carryEnabled, let since = PlanStore.shared.plan.carrySince, since <= EngineDayKey.string(.now) {
-            for day in WeekBalance.week(of: .now, eaten: WeekBalance.eaten(entries), profile: profile, targets: overrides) {
+            let history = TargetHistory(try context.fetch(FetchDescriptor<CoachingCheckIn>()))
+            for day in WeekBalance.week(of: .now, eaten: WeekBalance.eaten(entries), profile: profile, targets: overrides, history: history) {
                 overrides.carry[day.date] = day.result.carry
             }
         }
-        self.init(profile: profile, entries: entries, overrides: overrides)
+        return overrides
     }
 }
 
@@ -36,7 +43,10 @@ struct RemainingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let left = try RemainingToday(context: AssietteStore.container.mainContext)?.left else {
+        let context = AssietteStore.container.mainContext
+        // What was logged from the widget and not collected yet counts too.
+        WidgetInbox.collect(into: context)
+        guard let left = try RemainingToday(context: context)?.left else {
             return .result(dialog: "Ouvrez Assiette une première fois.")
         }
         let number = { (value: Double) in Formatters.number(value, maxFractionDigits: 0) }
@@ -51,6 +61,7 @@ struct LogBreakfastIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let context = AssietteStore.container.mainContext
+        WidgetInbox.collect(into: context)
         let start = Date.now.startOfDay.adding(days: -21)
         let entries = try context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start }))
         let today = Date.now.startOfDay

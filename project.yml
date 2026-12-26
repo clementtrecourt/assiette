@@ -68,7 +68,27 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: app.assiette.tests
+  # A robot that uses the app in the simulator (see UITests/RobotTests.swift).
+  AssietteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Assiette
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.assiette.uitests
 schemes:
+  Robot:
+    build:
+      targets:
+        Assiette: all
+        AssietteUITests: [test]
+    test:
+      targets:
+        - AssietteUITests
   Assiette:
     build:
       targets:

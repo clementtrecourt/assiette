@@ -120,6 +120,19 @@ final class JournalEntry {
     /// Nutrients for the logged quantity.
     var nutrients: NutrientValues { per100.forGrams(grams) }
 
+    /// Takes the values of a food corrected while this entry was being edited.
+    func take(_ item: FoodItem) {
+        name = item.name
+        brand = item.brand
+        sourceRaw = item.source.rawValue
+        ref = item.ref
+        kindRaw = item.kind?.rawValue
+        servingLabel = item.servingLabel
+        servingGrams = item.servingGrams
+        isLiquid = item.isLiquid
+        per100Data = item.per100.data
+    }
+
     /// Rebuild a loggable item (to log it again, or edit).
     var item: FoodItem {
         FoodItem(source: source, ref: ref, name: name, brand: brand,
@@ -396,6 +409,20 @@ final class CustomFood {
     var ingredientsData: Data?
     /// For recipes: total cooked weight in grams (defaults to sum of ingredients).
     var totalGrams: Double?
+
+    /// Same food, same id, not saved anywhere.
+    func copy() -> CustomFood {
+        let copy = CustomFood(name: name, brand: brand, per100: per100)
+        copy.id = id
+        copy.createdAt = createdAt
+        copy.ean = ean
+        copy.isLiquid = isLiquid
+        copy.servingLabel = servingLabel
+        copy.servingGrams = servingGrams
+        copy.ingredientsData = ingredientsData
+        copy.totalGrams = totalGrams
+        return copy
+    }
 
     init(name: String, brand: String? = nil, per100: NutrientValues = NutrientValues()) {
         self.id = UUID()

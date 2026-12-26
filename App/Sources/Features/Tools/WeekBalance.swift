@@ -22,7 +22,7 @@ enum WeekBalance {
 
     /// The seven days of the week of `day`. Days after today get no carry: today's journal is open.
     static func week(of day: Date, eaten: [Date: Double], profile: UserProfile,
-                     targets: WeekdayCalorieTargets, special: [String: Int]? = nil,
+                     targets: WeekdayCalorieTargets, history: TargetHistory, special: [String: Int]? = nil,
                      today: Date = .now) -> [Day] {
         let special = special ?? PlanStore.shared.plan.specialDays
         var planned = targets
@@ -31,7 +31,7 @@ enum WeekBalance {
         let start = monday(of: day)
         let today = today.startOfDay
         let dates = (0..<7).map { start.adding(days: $0).startOfDay }
-        let bases = dates.map { profile.targets(on: $0, preferences: preferences, overrides: planned).calories }
+        let bases = dates.map { history.calories(on: $0, profile: profile, preferences: preferences, overrides: planned) }
         let past = zip(dates, bases).filter { $0.0 <= today }
         let results = EngineWeekCarry.run(past.map { .init(base: $0.1, eaten: special[EngineDayKey.string($0.0)] == nil ? eaten[$0.0] : nil) }, floor: preferences.floor.kcal)
         return dates.indices.map { i in
@@ -56,7 +56,9 @@ struct WeekBalanceModifier: ViewModifier {
 
     @AppStorage(WeekdayCalorieTargets.storageKey) private var weekdayData: Data?
     @AppStorage(ProgramPreferences.storageKey) private var preferences: Data?
+    @Environment(AppState.self) private var appState
     @Query private var entries: [JournalEntry]
+    @Query private var checkIns: [CoachingCheckIn]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
 
     init() {
@@ -75,11 +77,12 @@ struct WeekBalanceModifier: ViewModifier {
         guard plan.carryEnabled, let profile = profiles.first,
               let since = plan.carrySince.flatMap({ EngineDayKey.date($0) }) else { return targets }
         let eaten = WeekBalance.eaten(entries)
-        let today = Date.now.startOfDay
+        let today = appState.today, history = TargetHistory(checkIns)
         var monday = max(WeekBalance.monday(of: since), WeekBalance.monday(of: today.adding(days: -Self.historyDays)))
         var carry: [Date: Double] = [:]
         while monday <= today {
-            for day in WeekBalance.week(of: monday, eaten: eaten, profile: profile, targets: targets) where day.result.carry != 0 {
+            for day in WeekBalance.week(of: monday, eaten: eaten, profile: profile, targets: targets,
+                                            history: history, today: today) where day.result.carry != 0 {
                 carry[day.date] = day.result.carry
             }
             monday = monday.adding(days: 7).startOfDay
@@ -118,6 +121,7 @@ struct CarryLabel: View {
 struct WeekBalanceView: View {
     @Environment(\.weekdayCalorieTargets) private var targets
     @Query private var entries: [JournalEntry]
+    @Query private var checkIns: [CoachingCheckIn]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @State private var store = PlanStore.shared
 
@@ -129,7 +133,8 @@ struct WeekBalanceView: View {
     var body: some View {
         ToolPage(title: "Ma semaine") {
             if let profile = profiles.first {
-                let days = WeekBalance.week(of: .now, eaten: WeekBalance.eaten(entries), profile: profile, targets: targets)
+                let days = WeekBalance.week(of: .now, eaten: WeekBalance.eaten(entries), profile: profile, targets: targets,
+                                            history: TargetHistory(checkIns))
                 summary(days)
                 ToolCard {
                     VStack(spacing: 0) {

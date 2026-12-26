@@ -92,6 +92,23 @@ struct AssiettePlan: Codable, Equatable, Sendable {
         return plan
     }
 
+    /// Adds what `other` knows and this plan does not (merged backup): nothing already here changes.
+    func adding(_ other: AssiettePlan) -> AssiettePlan {
+        var plan = self
+        plan.waists = (waists + other.waists.filter { new in !waists.contains { $0.day == new.day } }).sorted { $0.day < $1.day }
+        plan.pots += other.pots.filter { new in !pots.contains { $0.id == new.id } }
+        plan.batches += other.batches.filter { new in !batches.contains { $0.id == new.id } }
+        plan.datedTargets.merge(other.datedTargets) { mine, _ in mine }
+        plan.specialDays.merge(other.specialDays) { mine, _ in mine }
+        if phases.isEmpty {
+            plan.phases = other.phases
+            plan.ceilingKg = ceilingKg ?? other.ceilingKg
+            plan.goalLowKg = goalLowKg ?? other.goalLowKg
+            plan.goalHighKg = goalHighKg ?? other.goalHighKg
+        }
+        return plan
+    }
+
     static let storageKey = "plan.data"
 
     static func stored(_ defaults: UserDefaults = .standard) -> AssiettePlan {

@@ -13,11 +13,12 @@ enum WidgetInbox {
         guard !taps.isEmpty else { return [] }
         let start = Date.now.startOfDay.adding(days: -60)
         let past = (try? context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start }))) ?? []
-        let foods = FoodHistory(past)
+        let foods = FoodHistory(past), feed = WidgetFeed.read()
         var added: [UUID] = []
-        for tap in taps {
-            guard let item = foods.item(tap.key), QuickLog.entry(tap.id, in: context) == nil else { continue }
-            let entry = JournalEntry(item: item, grams: tap.grams, day: tap.time, meal: .suggested(for: tap.time), at: tap.time)
+        for tap in taps where QuickLog.entry(tap.id, in: context) == nil {
+            // The food may have left the journal since the widget was drawn: the widget still knows it.
+            guard let item = foods.item(tap.key) ?? feed?.foods[tap.key].map(Self.item) else { continue }
+            let entry = JournalEntry(item: QuickLog.current(item, in: context), grams: tap.grams, day: tap.time, meal: .suggested(for: tap.time), at: tap.time)
             entry.id = tap.id
             context.insert(entry)
             added.append(tap.id)
@@ -26,6 +27,14 @@ enum WidgetInbox {
         guard (try? context.save()) != nil else { return [] }
         for tap in taps { tap.remove() }
         return added
+    }
+
+    private static func item(_ food: WidgetFeed.Food) -> FoodItem {
+        let parts = food.key.split(separator: ":", maxSplits: 1).map(String.init)
+        return FoodItem(source: parts.first.flatMap(FoodSource.init(rawValue:)) ?? .quickAdd, ref: parts.count > 1 ? parts[1] : nil,
+                        name: food.name, isLiquid: food.unit == "ml",
+                        per100: NutrientValues([.calories: food.per100.kcal, .carbohydrates: food.per100.carbs,
+                                                .protein: food.per100.protein, .totalFat: food.per100.fat]))
     }
 }
 
@@ -43,7 +52,9 @@ struct WidgetFeedModifier: ViewModifier {
     /// Changes with the journal, the targets and the day.
     private var signature: String {
         let target = profiles.first?.targets(on: .now, overrides: overrides).calories ?? 0
-        return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(target)|\(EngineDayKey.string(.now))"
+        let today = Date.now.startOfDay
+        let eaten = entries.filter { $0.day >= today }.reduce(0) { $0 + $1.nutrients.calories }
+        return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(eaten)|\(target)|\(EngineDayKey.string(.now))"
     }
 
     func body(content: Content) -> some View {
@@ -66,6 +77,17 @@ struct WidgetFeedModifier: ViewModifier {
 enum WidgetFeedBuilder {
     private static func amounts(_ values: NutrientValues) -> WidgetFeed.Amounts {
         .init(kcal: values.calories, carbs: values.carbs, protein: values.protein, fat: values.fat)
+    }
+
+    /// Without any screen: background refresh.
+    static func refresh(_ context: ModelContext) async {
+        guard WidgetFeed.container != nil,
+              let profile = try? context.fetch(FetchDescriptor<UserProfile>(sortBy: [SortDescriptor(\.createdAt)])).first else { return }
+        let start = Date.now.startOfDay.adding(days: -30)
+        guard let entries = try? context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.day >= start })),
+              let overrides = try? RemainingToday.overrides(profile: profile, entries: entries, context: context) else { return }
+        let feed = await make(profile: profile, entries: entries, overrides: overrides)
+        if feed != WidgetFeed.read(), feed.write() { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     static func make(profile: UserProfile, entries: [JournalEntry], overrides: WeekdayCalorieTargets, now: Date = .now) async -> WidgetFeed {

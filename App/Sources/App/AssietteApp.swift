@@ -9,6 +9,7 @@ struct AssietteApp: App {
     private static var isRunningTests: Bool { AssietteStore.isRunningTests }
 
     init() {
+        if DemoSupport.isThrowaway, let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
         if DemoSupport.showsWidget { WidgetFeed.container = FileManager.default.temporaryDirectory.appending(path: "widget-demo") }
         Theme.registerFonts()
         Self.configureTabBarAppearance()
@@ -137,7 +138,7 @@ enum AssietteStore {
     static let container: ModelContainer = {
         do {
             return try ModelContainer(for: Schema(AppSchema.models),
-                                      configurations: ModelConfiguration(isStoredInMemoryOnly: isRunningTests))
+                                      configurations: ModelConfiguration(isStoredInMemoryOnly: isRunningTests || DemoSupport.isThrowaway))
         } catch {
             fatalError("Assiette store unavailable: \(error)")
         }
@@ -203,14 +204,21 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.25), value: updates.available)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { leftAt = .now }
-            if phase == .active { collectWidgetLogs() }
+            if phase == .active {
+                appState.rollOver()
+                collectWidgetLogs()
+            }
             // Back after a while: the add sheet left open belongs to another meal.
             if phase == .active, let leftAt, Date.now.timeIntervalSince(leftAt) > Self.staleAfter {
                 appState.addFlow = nil
                 appState.showingShortcuts = false
+                appState.rollOver(returnsToToday: true)
             }
             guard phase == .active, !DemoSupport.isDemo else { return }
             Task { await updates.checkIfStale() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            appState.rollOver()
         }
         .onChange(of: appState.selectedTab) { _, newValue in
             if newValue == .add {

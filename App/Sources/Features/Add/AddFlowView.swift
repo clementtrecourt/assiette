@@ -64,6 +64,7 @@ struct AddFlowView: View {
     @State private var openedItem: FoodItem?
     /// Nutrients of the quantity typed on that screen, previewed in the header.
     @State private var pending: AddEntryPending?
+    @State private var restarts = 0
 
     init(request: AddFlowRequest) {
         self.request = request
@@ -76,39 +77,48 @@ struct AddFlowView: View {
     var body: some View {
         VStack(spacing: 0) {
             AddFlowHeader(context: $context, pending: pending, onClose: { dismiss() })
-            VStack(spacing: 0) {
-              if let openedItem {
-                // MF: no grabber on the quantity screen, its "< title" row sits right under the panel top.
-                AddEntrySheet(item: openedItem, context: context, onLogged: { close() },
-                              onBack: { withAnimation(.quick) { self.openedItem = nil } })
-                    .id(openedItem.id)
-                    .transition(.move(edge: .trailing))
-              } else {
+            ZStack {
+                // Kept underneath, so that coming back finds the same search and the same checks.
                 VStack(spacing: 0) {
-                    Capsule()
-                        .fill(Theme.raised2)
-                        // MF (aligned pair): 4 pt grabber 8 pt under the panel top, tab track
-                        // 66 pt under it.
-                        .frame(width: 40, height: 4)
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
-                        .accessibilityHidden(true)
-                    AddFlowModeTabs(selection: $mode)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 24)
-                        .onEnded { value in
-                            let t = value.translation
-                            if t.height > 90, abs(t.height) > abs(t.width) * 2 { dismiss() }
-                        }
-                )
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.addFlowOpenItem) { item in
-                        withAnimation(.quick) { openedItem = item }
+                    VStack(spacing: 0) {
+                        Capsule()
+                            .fill(Theme.raised2)
+                            // MF (aligned pair): 4 pt grabber 8 pt under the panel top, tab track
+                            // 66 pt under it.
+                            .frame(width: 40, height: 4)
+                            .padding(.top, 8)
+                            .padding(.bottom, 10)
+                            .accessibilityHidden(true)
+                        AddFlowModeTabs(selection: $mode)
                     }
-              }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { value in
+                                let t = value.translation
+                                if t.height > 90, abs(t.height) > abs(t.width) * 2 { dismiss() }
+                            }
+                    )
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .environment(\.addFlowOpenItem) { item in
+                            withAnimation(.quick) { openedItem = item }
+                        }
+                }
+                .opacity(openedItem == nil ? 1 : 0)
+                .allowsHitTesting(openedItem == nil)
+                .accessibilityHidden(openedItem != nil)
+                if let openedItem {
+                    // MF: no grabber on the quantity screen, its "< title" row sits right under the panel top.
+                    AddEntrySheet(item: openedItem, context: context, onLogged: { close() },
+                                  onBack: { withAnimation(.quick) { self.openedItem = nil } },
+                                  onContinue: {
+                                      withAnimation(.quick) { self.openedItem = nil }
+                                      restarts += 1
+                                  })
+                        .id(openedItem.id)
+                        .transition(.move(edge: .trailing))
+                }
             }
             .background {
                 UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
@@ -132,7 +142,7 @@ struct AddFlowView: View {
         case .scan:
             BarcodeScanView(context: context, onLogged: { close() }, embedded: true)
         case .search:
-            FoodSearchView(embeddedIn: context,
+            FoodSearchView(embeddedIn: context, restarts: restarts,
                            onLogged: { close() },
                            onQuickAdd: { mode = .quick })
         case .ai:
@@ -168,8 +178,15 @@ private struct AddFlowHeader: View {
             Button {
                 showingTime = true
             } label: {
-                Text(AddTime.label(AddTime.effectiveTime(of: context)))
-                    .font(Theme.font(17, .regular, relativeTo: .body))
+                VStack(spacing: 0) {
+                    Text(AddTime.label(AddTime.effectiveTime(of: context)))
+                        .font(Theme.font(17, .regular, relativeTo: .body))
+                    if !Calendar.current.isDateInToday(context.day) {
+                        Text(Formatters.shortDate(context.day))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.fat)
+                    }
+                }
                     .monospacedDigit()
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 14)
@@ -179,7 +196,7 @@ private struct AddFlowHeader: View {
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Heure : \(AddTime.label(AddTime.effectiveTime(of: context)))")
+            .accessibilityLabel("Heure : \(Calendar.current.isDateInToday(context.day) ? "" : Formatters.shortDate(context.day) + ", ")\(AddTime.label(AddTime.effectiveTime(of: context)))")
             .popover(isPresented: $showingTime) {
                 AddFlowTimePicker(context: $context, onDone: { showingTime = false })
                     .presentationCompactAdaptation(.popover)
@@ -190,7 +207,7 @@ private struct AddFlowHeader: View {
                 // Visual block (cap top to lower bar) centred on the buttons like MF.
                 .padding(.bottom, 4)
 
-            // Meal of the entries (reference: the dim fork-and-knife pill on the right).
+            // Meal of the entries: its own icon, so that it can be read without opening the menu.
             Menu {
                 Picker("Repas", selection: $context.meal) {
                     ForEach(Meal.allCases) { meal in
@@ -198,11 +215,11 @@ private struct AddFlowHeader: View {
                     }
                 }
             } label: {
-                Image(systemName: "fork.knife")
+                Image(systemName: context.meal.systemImage)
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(Theme.textQuaternary)
-                    .frame(width: 66, height: 50)
-                    .background(Theme.raised2.opacity(0.55), in: Capsule())
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 56, height: 48)
+                    .background(Theme.raised2, in: Capsule())
                     .contentShape(Capsule())
             }
             .accessibilityLabel("Repas : \(context.meal.label)")
@@ -268,31 +285,19 @@ private struct AddFlowTimePicker: View {
     }
 }
 
-/// Horizontally scrollable mode tabs with an underline on the selected one.
+/// The five ways to add, all in view, with an underline on the selected one.
 private struct AddFlowModeTabs: View {
     @Binding var selection: AddMode
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(AddMode.allCases) { mode in
-                        tab(mode)
-                            .id(mode)
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-            .background(alignment: .bottom) {
-                // Full-width 4 pt track under the tabs; the selected tab draws white over it.
-                Rectangle()
-                    .fill(Theme.raised2)
-                    .frame(height: 4)
-            }
-            .onAppear { proxy.scrollTo(selection, anchor: .center) }
-            .onChange(of: selection) { _, mode in
-                withAnimation(.quick) { proxy.scrollTo(mode, anchor: .center) }
-            }
+        HStack(spacing: 0) {
+            ForEach(AddMode.allCases) { tab($0) }
+        }
+        .background(alignment: .bottom) {
+            // Full-width 4 pt track under the tabs; the selected tab draws white over it.
+            Rectangle()
+                .fill(Theme.raised2)
+                .frame(height: 4)
         }
         .sensoryFeedback(.selection, trigger: selection)
     }
@@ -302,25 +307,23 @@ private struct AddFlowModeTabs: View {
         return Button {
             selection = mode
         } label: {
-            HStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Image(systemName: mode.addFlowSymbol)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.system(size: 17, weight: .regular))
+                    .frame(height: 20)
                 Text(mode.addFlowTitle)
-                    .font(Theme.font(15, .regular, relativeTo: .body))
+                    .font(Theme.font(12, .medium, relativeTo: .caption))
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.top, 9)
-            .padding(.bottom, 19)
-            // MF: the underline spans the icon + label plus 8 pt on each side, not the whole button.
+            .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textTertiary)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(isSelected ? Theme.textPrimary : Color.clear)
                     .frame(height: 4)
-                    .padding(.horizontal, -8)
             }
-            .padding(.horizontal, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -364,8 +367,8 @@ struct AddShortcutsSheet: View {
             InsightSheetHeader(title: "Raccourcis") { appState.showingShortcuts = false }
             actions
             Group {
-                row(AppTool.solver.title, AppTool.solver.symbol, AppTool.solver.color, detail: "dîner au gramme") { open(.solver) }
-                row(AppTool.pots.title, AppTool.pots.symbol, AppTool.pots.color, detail: "cuit d'avance") { open(.pots) }
+                row(AppTool.solver.title, AppTool.solver.symbol, AppTool.solver.color, detail: AppTool.solver.detail) { open(.solver) }
+                row(AppTool.pots.title, AppTool.pots.symbol, AppTool.pots.color, detail: AppTool.pots.detail) { open(.pots) }
                 row("Pesée", "scalemass.fill", Theme.weight, detail: weightSubtitle) { nested = .weight }
                 row("Eau", "drop.fill", Theme.water, detail: waterSubtitle) { nested = .water }
             }
@@ -472,6 +475,7 @@ struct AddShortcutsSheet: View {
 /// Small sheet to log water for today: +250 / +500 ml, or a typed amount (keyboard up).
 struct AddWaterSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Query private var todayWater: [WaterEntry]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
@@ -561,8 +565,13 @@ struct AddWaterSheet: View {
     }
 
     private func addWater(_ ml: Double) {
-        modelContext.insert(WaterEntry(day: day, ml: ml))
-        try? modelContext.save()
+        let context = modelContext, entry = WaterEntry(day: day, ml: ml)
+        context.insert(entry)
+        try? context.save()
+        appState.undo = UndoNotice(text: "Eau : +\(Formatters.number(ml, maxFractionDigits: 0)) ml") {
+            context.delete(entry)
+            try? context.save()
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         dismiss()
     }

@@ -146,7 +146,11 @@ enum HealthImport {
             row.fat = values[3].map { $0.rounded() }
             count += 1
         }
-        for stale in existing.values { context.delete(stale) }
+        // Health answers with nothing at all, and no error, when reading is not allowed: only what lies
+        // inside the period it knows about can be called stale.
+        if let first = totals.keys.min() {
+            for stale in existing.values where stale.day >= first { context.delete(stale) }
+        }
         return count
     }
 }

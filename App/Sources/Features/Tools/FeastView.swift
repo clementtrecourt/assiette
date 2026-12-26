@@ -118,7 +118,10 @@ struct FeastView: View {
         var dated = store.plan.datedTargets
         for day in feasts { dated[EngineDayKey.string(day)] = Int(kcal) }
         for (day, value) in zip(following, plan.following) {
-            dated[EngineDayKey.string(day)] = mode == .none ? nil : Int(value)
+            let key = EngineDayKey.string(day)
+            // Another party already planned on one of the next days stays as it is.
+            if let planned = dated[key], Double(planned) > base(day) { continue }
+            dated[key] = mode == .none ? nil : Int(value)
         }
         // Past days keep their target: the weekly balance and the review still read them.
         let oldest = EngineDayKey.string(Date.now.startOfDay.adding(days: -60))

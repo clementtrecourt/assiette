@@ -10,8 +10,8 @@ struct PotsView: View {
 
     init() {
         let custom = FoodSource.custom.rawValue
-        let start = Date.now.startOfDay.adding(days: -30)
-        _entries = Query(filter: #Predicate<JournalEntry> { $0.sourceRaw == custom && $0.day >= start })
+        // No date limit: a frozen dish can last for months.
+        _entries = Query(filter: #Predicate<JournalEntry> { $0.sourceRaw == custom })
     }
 
     static func left(_ batch: AssiettePlan.Batch, entries: [JournalEntry]) -> Double {

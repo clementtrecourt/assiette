@@ -171,8 +171,9 @@ struct SolverView: View {
             .sorted { ($0.count, $0[0].name) > ($1.count, $1[0].name) }
             .prefix(4)
             .compactMap(\.last)
-        choices = usual.map {
-            Choice(item: $0.item, food: EngineMealSolver.food(per100: Self.macros($0.per100), usual: $0.grams))
+        choices = usual.map { entry in
+            let item = QuickLog.current(entry.item, in: modelContext)
+            return Choice(item: item, food: EngineMealSolver.food(per100: Self.macros(item.per100), usual: entry.grams))
         }
         solve()
     }

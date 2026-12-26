@@ -36,7 +36,7 @@ enum UsualBreakfast {
     @discardableResult
     static func log(_ foods: [Food], in context: ModelContext) -> [UUID] {
         let entries = foods.filter { $0.grams > 0 }.map {
-            JournalEntry(item: $0.item, grams: $0.grams, day: .now, meal: .breakfast)
+            JournalEntry(item: QuickLog.current($0.item, in: context), grams: $0.grams, day: .now, meal: .breakfast)
         }
         for entry in entries { context.insert(entry) }
         try? context.save()

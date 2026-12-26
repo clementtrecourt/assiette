@@ -20,6 +20,7 @@ struct CustomFoodEditor: View {
     @Environment(\.slideCover) private var slideCover
 
     private let food: CustomFood?
+    private let onSaved: ((CustomFood) -> Void)?
     /// Values not editable here (e.g. vitamins from Open Food Facts) are preserved.
     private let baseValues: NutrientValues
 
@@ -44,7 +45,8 @@ struct CustomFoodEditor: View {
         .vitaminC, .caffeine, .alcohol,
     ]
 
-    init(food: CustomFood?, prefill: FoodItem? = nil, barcode: String? = nil) {
+    init(food: CustomFood?, prefill: FoodItem? = nil, barcode: String? = nil, onSaved: ((CustomFood) -> Void)? = nil) {
+        self.onSaved = onSaved
         self.food = food
         let values: NutrientValues
         if let food {
@@ -375,6 +377,7 @@ struct CustomFoodEditor: View {
         target.servingLabel = servingGrams == nil ? nil : (CustomFoodsText.nilIfBlank(servingLabel) ?? "1 portion")
         try? modelContext.save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        onSaved?(target)
         dismiss()
     }
 

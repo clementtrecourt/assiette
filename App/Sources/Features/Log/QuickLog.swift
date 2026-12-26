@@ -10,9 +10,31 @@ enum QuickLog {
         try? context.fetch(FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.id == id })).first
     }
 
+    /// The food as it is now: favourites, recent foods and habits carry the values it had when it was
+    /// last logged, and a personal food or recipe may have been corrected since.
+    static func current(_ item: FoodItem, in context: ModelContext) -> FoodItem {
+        customFood(of: item, in: context)?.item ?? item
+    }
+
+    static func customFood(of item: FoodItem, in context: ModelContext) -> CustomFood? {
+        guard item.source == .custom, let id = item.ref.flatMap(UUID.init(uuidString:)) else { return nil }
+        return try? context.fetch(FetchDescriptor<CustomFood>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    /// Deletes one entry and returns how to bring it back.
+    static func remove(_ entry: JournalEntry, in context: ModelContext) -> UndoNotice {
+        let item = entry.item, grams = entry.grams, day = entry.day, meal = entry.meal, time = entry.createdAt
+        context.delete(entry)
+        try? context.save()
+        return UndoNotice(text: "\(item.name) supprimé") {
+            context.insert(JournalEntry(item: item, grams: grams, day: day, meal: meal, at: time))
+            try? context.save()
+        }
+    }
+
     @discardableResult
     static func add(_ item: FoodItem, grams: Double, at place: LogContext, in context: ModelContext) -> UUID {
-        let entry = JournalEntry(item: item, grams: grams, day: place.day, meal: place.meal, at: place.time)
+        let entry = JournalEntry(item: current(item, in: context), grams: grams, day: place.day, meal: place.meal, at: place.time)
         context.insert(entry)
         try? context.save()
         remember(grams, for: item)

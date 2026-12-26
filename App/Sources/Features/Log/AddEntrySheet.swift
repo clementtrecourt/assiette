@@ -35,13 +35,19 @@ struct AddEntrySheet: View {
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @Query private var favoriteMatches: [FavoriteFood]
 
-    private let item: FoodItem
+    @Environment(AppState.self) private var appState
+    /// Replaced when "Modifier" corrects the food from here.
+    @State private var item: FoodItem
+    @State private var isCorrected = false
     private let entry: JournalEntry?
     private let onLogged: (() -> Void)?
     /// Embedded in the add flow panel: back chevron instead of a sheet (nil = sheet).
     private var onBack: (() -> Void)?
     /// Time slot of the log context (journal hour), nil = default time.
     private let contextTime: Date?
+    /// Meal chosen in the add flow header, above this screen.
+    private let contextMeal: Meal?
+    private let onContinue: (() -> Void)?
 
     @State private var unit: AddEntryUnit
     @State private var quantityText: String
@@ -52,15 +58,18 @@ struct AddEntrySheet: View {
     @State private var day: Date
     /// Time of the edited entry (createdAt).
     @State private var time: Date
-    @State private var showDeleteConfirm = false
     @State private var showCustomEditor = false
+    @State private var showRecipeEditor = false
     /// Custom food opened by "Modifier" (nil = new custom food prefilled from `item`).
     @State private var editedCustomFood: CustomFood?
     @State private var caretOn = false
     @State private var favoriteToggles = 0
 
-    init(item: FoodItem, context: LogContext, onLogged: (() -> Void)? = nil, onBack: (() -> Void)? = nil) {
-        self.item = item
+    init(item: FoodItem, context: LogContext, onLogged: (() -> Void)? = nil, onBack: (() -> Void)? = nil,
+         onContinue: (() -> Void)? = nil) {
+        _item = State(initialValue: item)
+        self.onContinue = onContinue
+        self.contextMeal = context.meal
         self.entry = nil
         self.onLogged = onLogged
         self.onBack = onBack
@@ -84,7 +93,9 @@ struct AddEntrySheet: View {
 
     init(editing entry: JournalEntry) {
         let item = entry.item
-        self.item = item
+        _item = State(initialValue: item)
+        self.onContinue = nil
+        self.contextMeal = nil
         self.entry = entry
         self.onLogged = nil
         self.contextTime = nil
@@ -288,19 +299,15 @@ struct AddEntrySheet: View {
                 scrollContent
             }
             .background(Theme.raised)
-            .confirmationDialog(
-                "Supprimer cet aliment du journal ?",
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Supprimer", role: .destructive) { deleteEntry() }
-                Button("Annuler", role: .cancel) {}
-            }
             .slideCover(isPresented: $showCustomEditor) {
-                CustomFoodEditor(food: editedCustomFood, prefill: editedCustomFood == nil ? item : nil)
+                CustomFoodEditor(food: editedCustomFood, prefill: editedCustomFood == nil ? item : nil, onSaved: take)
             }
+            .onChange(of: contextMeal) { _, chosen in
+                if let chosen { meal = chosen }
+            }
+            .slideCover(isPresented: $showRecipeEditor) { RecipeEditor(recipe: editedCustomFood, onSaved: take) }
             .sensoryFeedback(.selection, trigger: favoriteToggles)
-            .onAppear { caretOn = true }
+            .onAppear(perform: appear)
             // The add sheet header previews what will be left with this quantity.
             .preference(key: AddEntryPendingKey.self,
                         value: pendingPortion.map { AddEntryPending(day: entryDay, nutrients: $0) })
@@ -418,19 +425,12 @@ struct AddEntrySheet: View {
             .background(Theme.raised.ignoresSafeArea())
             .navigationTitle(entry == nil ? "Ajouter" : "Modifier")
             .toolbar(.hidden, for: .navigationBar)
-            .confirmationDialog(
-                "Supprimer cet aliment du journal ?",
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Supprimer", role: .destructive) { deleteEntry() }
-                Button("Annuler", role: .cancel) {}
-            }
             .slideCover(isPresented: $showCustomEditor) {
-                CustomFoodEditor(food: editedCustomFood, prefill: editedCustomFood == nil ? item : nil)
+                CustomFoodEditor(food: editedCustomFood, prefill: editedCustomFood == nil ? item : nil, onSaved: take)
             }
+            .slideCover(isPresented: $showRecipeEditor) { RecipeEditor(recipe: editedCustomFood, onSaved: take) }
             .sensoryFeedback(.selection, trigger: favoriteToggles)
-            .onAppear { caretOn = true }
+            .onAppear(perform: appear)
         }
         .presentationBackground(Theme.raised)
     }
@@ -473,7 +473,7 @@ struct AddEntrySheet: View {
             // MF: every action icon in the same light foreground; the heart only fills.
             actionTile("Favori", systemImage: isFavorite ? "heart.fill" : "heart", action: toggleFavorite)
                 .accessibilityLabel(isFavorite ? "Retirer des favoris" : "Ajouter aux favoris")
-            actionTile("Supprimer", systemImage: "trash.fill") { showDeleteConfirm = true }
+            actionTile("Supprimer", systemImage: "trash.fill", action: deleteEntry)
                 .disabled(entry == nil)
                 .opacity(entry == nil ? 0.55 : 1)
             actionTile("Dupliquer", systemImage: "square.on.square.fill", action: duplicate)
@@ -701,9 +701,7 @@ struct AddEntrySheet: View {
     private var actionKeys: some View {
         let enabled = grams != nil
         if entry != nil {
-            Button {
-                showDeleteConfirm = true
-            } label: {
+            Button(action: deleteEntry) {
                 Text("Supprimer").foregroundStyle(Theme.overTarget)
             }
             .buttonStyle(AddEntryActionButtonStyle(isPrimary: false))
@@ -825,6 +823,7 @@ struct AddEntrySheet: View {
             entry.meal = meal
             entry.createdAt = time
             entry.day = time.startOfDay
+            if isCorrected { entry.take(item) }
         } else {
             let at = contextTime.map { AddEntrySheet.moving($0, to: day) }
             modelContext.insert(JournalEntry(item: item, grams: grams, day: day, meal: meal, at: at))
@@ -840,40 +839,57 @@ struct AddEntrySheet: View {
             // search first would refocus its field (keyboard up) while the page slides out.
             if onBack != nil { return }
         }
-        close()
+        if andContinue, let onContinue { onContinue() } else { close() }
     }
 
-    /// "Modifier": edits the custom food itself, otherwise creates one prefilled from this food.
+    /// The food comes from the journal or a favourite: its values may be old.
+    private func appear() {
+        caretOn = true
+        if entry == nil { item = QuickLog.current(item, in: modelContext) }
+    }
+
+    /// "Modifier": edits the custom food or the recipe itself, otherwise creates a food prefilled from
+    /// this one.
     private func openEditor() {
-        editedCustomFood = nil
-        if item.source == .custom, let ref = item.ref, let id = UUID(uuidString: ref) {
-            let descriptor = FetchDescriptor<CustomFood>(predicate: #Predicate { $0.id == id })
-            if let food = try? modelContext.fetch(descriptor).first, !food.isRecipe {
-                editedCustomFood = food
-            }
-        }
-        showCustomEditor = true
+        editedCustomFood = QuickLog.customFood(of: item, in: modelContext)
+        if editedCustomFood?.isRecipe == true { showRecipeEditor = true } else { showCustomEditor = true }
     }
 
-    /// "Dupliquer": copies the journal entry (same day, time and meal); for a food not yet
-    /// logged, creates a custom food prefilled from it.
+    /// The quantity stays, in grams: the new food may not have the same portion.
+    private func take(_ food: CustomFood) {
+        let kept = grams
+        item = food.item
+        isCorrected = true
+        if let kept {
+            let quantity = AddEntrySheet.initialQuantity(grams: kept, item: item)
+            unit = quantity.unit
+            quantityText = quantity.text
+            replacesOnType = true
+        }
+    }
+
+    /// "Dupliquer": adds a second entry with the quantity, meal and time on screen; for a food not
+    /// yet logged, creates a custom food prefilled from it.
     private func duplicate() {
-        guard let entry else {
+        guard entry != nil else {
             editedCustomFood = nil
             showCustomEditor = true
             return
         }
-        modelContext.insert(JournalEntry(item: entry.item, grams: entry.grams, day: entry.day,
-                                         meal: entry.meal, at: entry.createdAt))
-        try? modelContext.save()
+        guard let grams else { return }
+        let context = modelContext
+        let copy = JournalEntry(item: item, grams: grams, day: time.startOfDay, meal: meal, at: time.addingTimeInterval(1))
+        let id = copy.id
+        context.insert(copy)
+        try? context.save()
+        appState.undo = UndoNotice(text: "\(item.name) dupliqué") { QuickLog.delete([id], in: context) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if let onLogged { onLogged() } else { close() }
+        close()
     }
 
     private func deleteEntry() {
         guard let entry else { return }
-        modelContext.delete(entry)
-        try? modelContext.save()
+        appState.undo = QuickLog.remove(entry, in: modelContext)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         close()
     }

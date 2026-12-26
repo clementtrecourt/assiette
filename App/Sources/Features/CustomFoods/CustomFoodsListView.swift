@@ -41,6 +41,10 @@ struct CustomFoodsListView: View {
     @Query(sort: \CustomFood.createdAt, order: .reverse) private var allFoods: [CustomFood]
 
     @State private var segment: CustomFoodsSegment = .foods
+    @State private var didChooseSegment = false
+    @State private var undo: UndoNotice?
+    /// Foods logged with "+" since the page opened (food id → entry).
+    @State private var logged: [UUID: UUID] = [:]
     @State private var searchText = ""
     @State private var sheet: CustomFoodsSheet?
     @State private var loggedTick = 0
@@ -107,7 +111,14 @@ struct CustomFoodsListView: View {
             .padding(.bottom, 12)
             .background(Theme.raised)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UndoStrip(notice: $undo) }
         .navigationTitle("Aliments et recettes")
+        .onAppear {
+            // Opened from the "Recettes" tab: show them first, when there are any.
+            guard !didChooseSegment else { return }
+            didChooseSegment = true
+            if isPicking, allFoods.contains(where: \.isRecipe) { segment = .recipes }
+        }
         .animation(.default, value: segment)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -141,16 +152,43 @@ struct CustomFoodsListView: View {
 
     // MARK: - Rows
 
-    /// The row every food list uses, for one serving when known.
+    /// The row every food list uses, for one serving when known. While picking, "+" logs it at once,
+    /// as in the search.
     private func row(for food: CustomFood) -> some View {
-        Button {
-            sheet = isPicking ? .log(food.item) : .edit(food)
-        } label: {
-            FoodRowView(item: food.item)
-                .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            Button {
+                sheet = isPicking ? .log(food.item) : .edit(food)
+            } label: {
+                FoodRowView(item: food.item)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            if isPicking {
+                Button { toggle(food) } label: { SearchCheckCircle(isOn: logged[food.id] != nil) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(logged[food.id] == nil ? "Noter \(food.name)" : "Retirer \(food.name)")
+            }
         }
-        .buttonStyle(.plain)
         .alignmentGuide(.listRowSeparatorLeading) { _ in FoodRowView.textLeading }
+    }
+
+    private func toggle(_ food: CustomFood) {
+        let id = food.id, context = modelContext
+        if let entry = logged[id] {
+            QuickLog.delete([entry], in: context)
+            logged[id] = nil
+            undo = nil
+            return
+        }
+        let item = food.item, grams = item.defaultGrams
+        let entry = QuickLog.add(item, grams: grams, at: pickContext ?? .now, in: context)
+        logged[id] = entry
+        withAnimation(.quick) {
+            undo = UndoNotice(text: QuickLog.summary(item, grams: grams)) {
+                QuickLog.delete([entry], in: context)
+                logged[id] = nil
+            }
+        }
     }
 
     @ViewBuilder
@@ -249,21 +287,24 @@ struct CustomFoodsListView: View {
     // MARK: - Actions
 
     private func delete(_ food: CustomFood) {
+        let copy = food.copy(), context = modelContext
         withAnimation {
-            modelContext.delete(food)
-            try? modelContext.save()
+            context.delete(food)
+            try? context.save()
+            undo = UndoNotice(text: "\(copy.name) supprimé") {
+                context.insert(copy)
+                try? context.save()
+            }
         }
         deleteTick += 1
     }
 
     private func duplicate(_ food: CustomFood) {
-        let copy = CustomFood(name: "\(food.name) (copie)", brand: food.brand, per100: food.per100)
+        let copy = food.copy()
+        copy.id = UUID()
+        copy.createdAt = .now
+        copy.name = "\(food.name) (copie)"
         copy.ean = nil
-        copy.isLiquid = food.isLiquid
-        copy.servingLabel = food.servingLabel
-        copy.servingGrams = food.servingGrams
-        copy.ingredientsData = food.ingredientsData
-        copy.totalGrams = food.totalGrams
         withAnimation {
             modelContext.insert(copy)
             try? modelContext.save()

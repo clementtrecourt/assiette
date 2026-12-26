@@ -97,6 +97,7 @@ struct ProgressWeightHistoryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \WeightEntry.date, order: .reverse) private var weights: [WeightEntry]
     @State private var showingAdd = false
+    @State private var undo: UndoNotice?
 
     var body: some View {
         List {
@@ -119,6 +120,7 @@ struct ProgressWeightHistoryView: View {
             }
         }
         .appForm()
+        .safeAreaInset(edge: .bottom, spacing: 0) { UndoStrip(notice: $undo) }
         .navigationTitle("Pesées")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -132,8 +134,15 @@ struct ProgressWeightHistoryView: View {
     }
 
     private func delete(at offsets: IndexSet) {
-        let toDelete = offsets.map { weights[$0] }
-        for entry in toDelete { modelContext.delete(entry) }
-        ProgressWeightSync.syncProfileWeight(in: modelContext)
+        let context = modelContext
+        let deleted = offsets.map { (date: weights[$0].date, kg: weights[$0].kg) }
+        for entry in offsets.map({ weights[$0] }) { context.delete(entry) }
+        ProgressWeightSync.syncProfileWeight(in: context)
+        withAnimation(.quick) {
+            undo = UndoNotice(text: deleted.count == 1 ? "Pesée supprimée" : "\(deleted.count) pesées supprimées") {
+                for weight in deleted { context.insert(WeightEntry(date: weight.date, kg: weight.kg)) }
+                ProgressWeightSync.syncProfileWeight(in: context)
+            }
+        }
     }
 }

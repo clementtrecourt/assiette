@@ -362,3 +362,22 @@ extension UserProfile {
         ])
     }
 }
+
+/// The calorie target a day had: the check-in in effect then, today's program since the last one.
+struct TargetHistory {
+    private let checkIns: [CoachingCheckIn]
+
+    init(_ checkIns: [CoachingCheckIn]) {
+        self.checkIns = checkIns.sorted { $0.date < $1.date }
+    }
+
+    func calories(on day: Date, profile: UserProfile, preferences: ProgramPreferences = .current,
+                  overrides: WeekdayCalorieTargets) -> Double {
+        let start = day.startOfDay
+        if let last = checkIns.last, start < last.date.startOfDay,
+           let inEffect = checkIns.last(where: { $0.date.startOfDay <= start }), inEffect.calorieTarget > 0 {
+            return inEffect.targets(on: day, preferences: preferences, overrides: overrides).calories
+        }
+        return profile.targets(on: day, preferences: preferences, overrides: overrides).calories
+    }
+}

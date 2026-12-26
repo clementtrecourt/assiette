@@ -167,7 +167,9 @@ struct BarcodeScanView: View {
 
     private var scannerIsActive: Bool {
         guard cameraState == .ready, scannerAppeared, scenePhase == .active,
-              detailItem == nil, itemToLog == nil, editorRequest == nil, !showManualEntry
+              detailItem == nil, itemToLog == nil, editorRequest == nil, !showManualEntry,
+              // Another code passing in front of the camera must not cut a quantity being typed.
+              keypad == nil
         else { return false }
         switch mode {
         case .barcode: return phase == .scanning
@@ -200,7 +202,7 @@ struct BarcodeScanView: View {
                     mode: mode,
                     isActive: scannerIsActive,
                     handle: captureHandle,
-                    onCode: { code in handle(code: code, force: false) },
+                    onCode: { code, isTapped in handle(code: code, force: isTapped) },
                     onUnavailable: { cameraState = .unavailable }
                 )
                 .id(mode)
@@ -653,7 +655,9 @@ struct BarcodeScanView: View {
 
     /// Temporary loggable item built from label values (per 100 g).
     private static func labelItem(_ values: NutrientValues) -> FoodItem {
-        FoodItem(source: .custom, ref: nil, name: "Étiquette scannée", brand: nil, kind: nil,
+        // The values tell one label from another: without them all labels would be the same food.
+        let ref = "etiquette:" + ([.calories] + Theme.macroOrder).map { String(Int(values.value($0) * 10)) }.joined(separator: "-")
+        return FoodItem(source: .custom, ref: ref, name: "Étiquette scannée", brand: nil, kind: nil,
                  servingLabel: nil, servingGrams: nil, packageGrams: nil, isLiquid: false,
                  ean: nil, per100: values)
     }
@@ -828,7 +832,7 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
     var mode: ScanMode
     var isActive: Bool
     var handle: ScanCaptureHandle
-    var onCode: (String) -> Void
+    var onCode: (_ code: String, _ isTapped: Bool) -> Void
     var onUnavailable: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -893,14 +897,14 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        var onCode: (String) -> Void
+        var onCode: (_ code: String, _ isTapped: Bool) -> Void
         var onUnavailable: () -> Void
         var wantsScanning = false
 
         private var lastCode: String?
         private var lastDate = Date.distantPast
 
-        init(onCode: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
+        init(onCode: @escaping (_ code: String, _ isTapped: Bool) -> Void, onUnavailable: @escaping () -> Void) {
             self.onCode = onCode
             self.onUnavailable = onUnavailable
             super.init()
@@ -933,7 +937,7 @@ private struct ScanDataScanner: UIViewControllerRepresentable {
             if !force, payload == lastCode, now.timeIntervalSince(lastDate) < 3 { return false }
             lastCode = payload
             lastDate = now
-            onCode(payload)
+            onCode(payload, force)
             return true
         }
     }

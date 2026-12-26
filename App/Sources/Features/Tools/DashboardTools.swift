@@ -21,7 +21,12 @@ struct DashboardTools: View {
                     Button { appState.tool = tool } label: {
                         HStack(spacing: 10) {
                             Image(systemName: tool.symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(tool.color).frame(width: 24)
-                            Text(tool.title).font(Theme.font(14, .medium, relativeTo: .subheadline)).lineLimit(2).multilineTextAlignment(.leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tool.title).font(Theme.font(14, .medium, relativeTo: .subheadline))
+                                Text(tool.detail).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                            }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             Spacer(minLength: 0)
                             if tool == .naming, !unnamed.isEmpty {
                                 Text("\(unnamed.count)")
@@ -37,6 +42,8 @@ struct DashboardTools: View {
                         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.raised))
                         .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(tool.title)
+                    .accessibilityHint(tool.detail)
                 }
             }
             .buttonStyle(DashboardCardButtonStyle())

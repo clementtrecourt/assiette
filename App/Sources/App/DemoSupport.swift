@@ -18,6 +18,16 @@ enum DemoSupport {
 
     static var isDemo: Bool { arguments.contains("-demo") }
 
+    /// `-throwaway`: nothing is kept from one launch to the next, so that a robot always starts from
+    /// the same journal and settings.
+    static var isThrowaway: Bool {
+        #if DEBUG
+        arguments.contains("-throwaway")
+        #else
+        false
+        #endif
+    }
+
     /// Arguments of the screen shown by `DemoGallery`, in place of the launch ones.
     static var overrides: [String: String] = [:]
 

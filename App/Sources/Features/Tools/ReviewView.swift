@@ -49,13 +49,17 @@ struct ReviewView: View {
     @Query private var weights: [WeightEntry]
     @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
     @State private var store = PlanStore.shared
-    @State private var isApplied = false
+    @Query private var checkIns: [CoachingCheckIn]
+    /// Monday of the last week whose change was applied.
+    @AppStorage("review.appliedWeek") private var appliedWeek = ""
 
     init() {
         let start = Date.now.startOfDay.adding(days: -30)
         _entries = Query(filter: #Predicate<JournalEntry> { $0.day >= start })
         _weights = Query(filter: #Predicate<WeightEntry> { $0.date >= start }, sort: \WeightEntry.date)
     }
+
+    private var isApplied: Bool { appliedWeek == EngineDayKey.string(monday) }
 
     /// The current week on Sunday, the previous one the other days.
     private var monday: Date {
@@ -64,7 +68,8 @@ struct ReviewView: View {
     }
 
     private func week(_ profile: UserProfile) -> Week {
-        let days = WeekBalance.week(of: monday, eaten: WeekBalance.eaten(entries), profile: profile, targets: overrides)
+        let days = WeekBalance.week(of: monday, eaten: WeekBalance.eaten(entries), profile: profile, targets: overrides,
+                                    history: TargetHistory(checkIns))
         let logged = days.filter { $0.result.status == .counted || $0.isSpecial }
         let protein = Dictionary(grouping: entries) { $0.day.startOfDay }.mapValues { NutrientValues.sum($0.map(\.nutrients)).protein }
         let sunday = monday.adding(days: 6).startOfDay
@@ -186,13 +191,16 @@ struct ReviewView: View {
 
     private func apply(_ delta: Int, _ profile: UserProfile) {
         guard !isApplied else { return }
-        profile.calorieTarget += Double(delta)
-        profile.carbsTarget = max(0, profile.carbsTarget + Double(delta) / 4)
+        let targets = CoachingProposal(calories: profile.calorieTarget + Double(delta),
+                                       carbs: max(0, profile.carbsTarget + Double(delta) / 4),
+                                       protein: profile.proteinTarget, fat: profile.fatTarget)
+        // Recorded like any other change of program, so that past days keep the target they had.
+        CoachingService.apply(targets, snapshot: CoachingService.snapshot(profile: profile, context: modelContext),
+                              profile: profile, context: modelContext, kind: "program")
         for (day, kcal) in WeekdayCalorieTargets.current.values {
             WeekdayCalorieTargets.set(kcal + delta, forISOWeekday: day)
         }
-        try? modelContext.save()
-        isApplied = true
+        appliedWeek = EngineDayKey.string(monday)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

@@ -234,9 +234,24 @@ struct ProfileBackup: Codable {
         case iconOverrides
     }
 
+    /// Set for an archive about to replace everything: a section that does not decode then fails the
+    /// whole archive, instead of coming out empty and erasing that section on the phone.
+    static let isStrict = CodingUserInfoKey(rawValue: "assiette.strict")!
+
     /// Lenient decoding: missing arrays are treated as empty.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if decoder.userInfo[Self.isStrict] as? Bool == true {
+            _ = try c.decodeIfPresent([Health].self, forKey: .healthDays)
+            _ = try c.decodeIfPresent([RecoveryDay].self, forKey: .recoveryDays)
+            _ = try c.decodeIfPresent(ProgramPreferences.self, forKey: .programPreferences)
+            _ = try c.decodeIfPresent([Int: Int].self, forKey: .weekdayCalorieTargets)
+            _ = try c.decodeIfPresent([String: Bool].self, forKey: .settings)
+            _ = try c.decodeIfPresent(AssiettePlan.self, forKey: .plan)
+            _ = try c.decodeIfPresent([Exception].self, forKey: .exceptions)
+            _ = try c.decodeIfPresent([CheckIn].self, forKey: .checkIns)
+            _ = try c.decodeIfPresent([String: String].self, forKey: .iconOverrides)
+        }
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         app = try c.decodeIfPresent(String.self, forKey: .app) ?? "Assiette"
         exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? .now
@@ -513,7 +528,19 @@ enum ProfileBackupService {
 
     @discardableResult
     static func importBackup(_ backup: ProfileBackup, mode: ProfileImportMode,
-                             context: ModelContext) throws -> ProfileImportResult
+                             context: ModelContext, rereadsHealth: Bool = true) throws -> ProfileImportResult
+    {
+        do {
+            return try restore(backup, mode: mode, context: context, rereadsHealth: rereadsHealth)
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Everything goes in one save: stopped halfway, the phone keeps what it had.
+    private static func restore(_ backup: ProfileBackup, mode: ProfileImportMode,
+                                context: ModelContext, rereadsHealth: Bool) throws -> ProfileImportResult
     {
         var result = ProfileImportResult()
         if mode == .replace {
@@ -540,23 +567,22 @@ enum ProfileBackupService {
         }
 
         // Weights
-        func weightKey(_ date: Date, _ kg: Double) -> String {
-            "\(Int(date.timeIntervalSince1970.rounded()))|\(kg)"
+        // A backup holds whole seconds, the phone fractions of them: both neighbours are the same moment.
+        func secondKeys(_ date: Date, _ value: Double) -> [String] {
+            let time = date.timeIntervalSince1970
+            return [time.rounded(.down), time.rounded(.up)].map { "\(Int($0))|\(value)" }
         }
         let existingWeights: Set<String> = try mode == .merge
-            ? Set(context.fetch(FetchDescriptor<WeightEntry>()).map { weightKey($0.date, $0.kg) }) : []
-        for dto in backup.weights where !existingWeights.contains(weightKey(dto.date, dto.kg)) {
+            ? Set(context.fetch(FetchDescriptor<WeightEntry>()).flatMap { secondKeys($0.date, $0.kg) }) : []
+        for dto in backup.weights where existingWeights.isDisjoint(with: secondKeys(dto.date, dto.kg)) {
             context.insert(WeightEntry(date: dto.date, kg: dto.kg))
             result.weights += 1
         }
 
         // Water
-        func waterKey(_ created: Date, _ ml: Double) -> String {
-            "\(Int(created.timeIntervalSince1970.rounded()))|\(ml)"
-        }
         let existingWater: Set<String> = try mode == .merge
-            ? Set(context.fetch(FetchDescriptor<WaterEntry>()).map { waterKey($0.createdAt, $0.ml) }) : []
-        for dto in backup.water where !existingWater.contains(waterKey(dto.createdAt, dto.ml)) {
+            ? Set(context.fetch(FetchDescriptor<WaterEntry>()).flatMap { secondKeys($0.createdAt, $0.ml) }) : []
+        for dto in backup.water where existingWater.isDisjoint(with: secondKeys(dto.createdAt, dto.ml)) {
             let w = WaterEntry(day: dto.day, ml: dto.ml)
             w.createdAt = dto.createdAt
             context.insert(w)
@@ -688,6 +714,9 @@ enum ProfileBackupService {
         }
 
         try context.save()
+        // The next Apple Health sync imports the weigh-ins again (deduplicated against the backup), or
+        // those made since an old backup would be missing for good.
+        if mode == .replace, rereadsHealth { HealthImport.resetWeightAnchor() }
         if mode == .replace || result.profileRestored {
             backup.programPreferences?.save()
             if let values = backup.weekdayCalorieTargets {
@@ -705,6 +734,8 @@ enum ProfileBackupService {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
             }
+        } else if let plan = backup.plan {
+            PlanStore.shared.plan = PlanStore.shared.plan.adding(plan)
         }
         return result
     }
@@ -712,7 +743,7 @@ enum ProfileBackupService {
     // MARK: - Reset
 
     /// Deletes every journal entry, weight, water entry, custom food, favorite, exception period and
-    /// coaching history row (not the profile).
+    /// coaching history row (not the profile). The caller saves.
     static func deleteUserData(context: ModelContext) throws {
         // Delete object by object (batch deletes do not always refresh @Query on iOS 17).
         for e in try context.fetch(FetchDescriptor<JournalEntry>()) { context.delete(e) }
@@ -723,13 +754,13 @@ enum ProfileBackupService {
         for e in try context.fetch(FetchDescriptor<ExceptionPeriod>()) { context.delete(e) }
         for e in try context.fetch(FetchDescriptor<CoachingCheckIn>()) { context.delete(e) }
         for e in try context.fetch(FetchDescriptor<HealthDay>()) { context.delete(e) }
-        try context.save()
-        // The next Apple Health sync imports the weigh-ins again (deduplicated against the backup).
-        HealthImport.resetWeightAnchor()
     }
 
     /// Erases everything and resets the profile to defaults, which brings back the onboarding.
     static func eraseEverything(context: ModelContext) throws {
+        // First: an empty archive must not replace the one on the server.
+        UserDefaults.standard.set(false, forKey: NutritionSync.enabledKey)
+        UserDefaults.standard.removeObject(forKey: NutritionSync.statusKey)
         try deleteUserData(context: context)
         HealthRecovery.erase()
         let profile = UserProfile.current(in: context)
@@ -768,6 +799,9 @@ enum ProfileBackupService {
         HealthImport.disconnect()
 
         let store = UserDefaults.standard
+        for key in ProfileBackup.settingKeys + ["profile.displayName", "review.appliedWeek", "scan.lastProduct", "scan.lastProductDate"] {
+            store.removeObject(forKey: key)
+        }
         for key in store.dictionaryRepresentation().keys where key.hasPrefix("lastGrams.") {
             store.removeObject(forKey: key)
         }

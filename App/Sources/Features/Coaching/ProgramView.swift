@@ -719,8 +719,16 @@ private struct ProgramContent: View {
     }
 
     private func delete(_ period: ExceptionPeriod) {
-        modelContext.delete(period)
-        try? modelContext.save()
+        let copy = ExceptionPeriod(start: period.start, end: period.end, note: period.note), context = modelContext
+        copy.id = period.id
+        context.delete(period)
+        try? context.save()
+        withAnimation(.quick) {
+            appState.undo = UndoNotice(text: "Exception supprimée") {
+                context.insert(copy)
+                try? context.save()
+            }
+        }
         deleteTick += 1
     }
 

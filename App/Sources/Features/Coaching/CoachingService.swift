@@ -231,7 +231,8 @@ enum CoachingService {
     static func daysUntilCheckIn(profile: UserProfile, today: Date = .now) -> Int {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: today)
-        if isCheckInDue(profile: profile, today: today) { return 0 }
+        // A check-in done by hand moves the next one: ask the same rule for each coming day.
+        if let days = (0...7).first(where: { isCheckInDue(profile: profile, today: todayStart.adding(days: $0)) }) { return days }
         let weekday = calendar.component(.weekday, from: todayStart)
         var days = (profile.checkInWeekday - weekday + 7) % 7
         if days == 0 { days = 7 }

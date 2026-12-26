@@ -6,15 +6,13 @@ import SwiftUI
 /// "Accueil" tab: calorie ring, G/P/L bars, then Tendances, Nutrition du jour, Mesures and
 /// Régularité cards. The floating search bar is added below by RootView.
 struct DashboardView: View {
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(AppState.self) private var appState
-    @State private var today = Date.now.startOfDay
     @State private var path: [DashboardRoute] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            DashboardContent(today: today)
-                .id(today)
+            DashboardContent(today: appState.today)
+                .id(appState.today)
                 .navigationTitle("Accueil")
                 .toolbar(.hidden, for: .navigationBar)
         }
@@ -27,12 +25,6 @@ struct DashboardView: View {
                 try? await Task.sleep(for: .seconds(1.5)) // let the demo data and snapshot settle
                 path = [route]
             }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            // Roll over to the new day when the app comes back after midnight.
-            guard phase == .active else { return }
-            let now = Date.now.startOfDay
-            if now != today { today = now }
         }
     }
 }
@@ -77,6 +69,9 @@ private struct DashboardContent: View {
     }
 
     private var profile: UserProfile? { profiles.first }
+
+    /// Estimate of a special day, 0 on the others.
+    private var specialKcal: Double { Double(PlanStore.shared.plan.specialDays[EngineDayKey.string(today)] ?? 0) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -155,7 +150,7 @@ private struct DashboardContent: View {
                     .frame(maxWidth: .infinity)
                     // MF: dots 17-18 pt under the raised panel.
                     .padding(.top, 18)
-                DashboardLogger(entries: recentEntries, weights: weights, left: targets.calories - totals.calories)
+                DashboardLogger(entries: recentEntries, weights: weights, left: targets.calories - max(totals.calories, specialKcal))
                     .padding(.top, 16)
                 trendsSection(goal: goal, todayKcal: totals.calories)
                     // Dots 4 pt lower: heading kept in place (cap 26 pt under the dots).
@@ -219,7 +214,7 @@ private struct DashboardContent: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(PlanStore.shared.plan.specialDays[EngineDayKey.string(today)] == nil ? "Nutrition du jour" : "Journée spéciale")
                 .font(Theme.title)
-            DashboardHero(consumed: totals.calories, target: targets.calories, carry: overrides.carry(on: today),
+            DashboardHero(consumed: max(totals.calories, specialKcal), target: targets.calories, carry: overrides.carry(on: today),
                           showRemaining: showRemaining, revealed: revealed)
                 .padding(.top, 16)
                 .contentShape(Rectangle())
@@ -497,18 +492,11 @@ private struct DashboardContent: View {
     /// Calorie target of a past day: the check-in in effect that day when the targets changed
     /// since, else today's program (weekly distribution applied).
     private var calorieTargetLookup: (Date) -> Double {
-        let checkIns = self.checkIns
-        let profile = self.profile
-        let overrides = self.overrides
+        let profile = self.profile, overrides = self.overrides
         let preferences = ProgramPreferences.current
-        let lastChange = checkIns.last?.date.startOfDay
+        let history = TargetHistory(checkIns)
         return { day in
-            let start = day.startOfDay
-            if let lastChange, start < lastChange,
-               let inEffect = checkIns.last(where: { $0.date.startOfDay <= start }), inEffect.calorieTarget > 0 {
-                return inEffect.targets(on: day, preferences: preferences, overrides: overrides).calories
-            }
-            return profile?.targets(on: day, preferences: preferences, overrides: overrides).calories
+            profile.map { history.calories(on: day, profile: $0, preferences: preferences, overrides: overrides) }
                 ?? DashboardTargets(profile: nil, overrides: overrides).calories
         }
     }

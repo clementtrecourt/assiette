@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: One job only (test, screenshots or ipa), or all
+        description: One job only (test, robot, screenshots or ipa), or all
         default: all
       runner:
         description: macOS machine
         default: macos-15-intel
       shots:
-        description: Only the screenshots whose name matches this pattern
+        description: Only the screenshots whose name matches this pattern, or one robot class
         default: ""
 
 concurrency:
@@ -93,6 +93,83 @@ jobs:
           xcodebuild test -project Assiette.xcodeproj -scheme Assiette \
             -destination "id=$SIM" -derivedDataPath build/test CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/test.log | xcbeautify --renderer github-actions
+
+      - name: Show compiler errors
+        if: failure()
+        run: grep -E "error:|Test Case .* failed|XCTAssert" build/*.log | sort -u | head -200 || true
+
+  # Robot in the simulator; `shots` picks one class or test (JournalRobot, LibraryRobot, ProgramRobot).
+  robot:
+    if: contains(fromJSON('["", "all", "robot"]'), inputs.job || '')
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Cache dataset
+        id: dataset
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: dataset-${{ env.DATASET_URL }}-${{ hashFiles('tools/build_db.py', 'tools/map_fluent.py', 'tools/data/icons.tsv', 'tools/data/french_names.tsv') }}
+
+      - name: Build food database
+        if: steps.dataset.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p data
+          curl -fsSL "$DATASET_URL" -o data/dataset.zip
+          curl -fsSL "$DATASET_URL.sha256" -o data/dataset.zip.sha256
+          expected=$(awk '{print $1}' data/dataset.zip.sha256)
+          actual=$(shasum -a 256 data/dataset.zip | awk '{print $1}')
+          test "$expected" = "$actual"
+          unzip -o -q data/dataset.zip -d data/raw
+          python3 -I tools/build_db.py data/raw/opennutrition_foods.tsv data/foods.sqlite
+          rm -rf data/raw data/dataset.zip
+
+      - name: Bundle database
+        run: cp data/foods.sqlite App/Resources/foods.sqlite
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Robot
+        env:
+          ONLY: ${{ inputs.shots }}
+        run: |
+          set -o pipefail
+          mkdir -p build
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; ph=[x for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; pro=[x for x in ph if 'Pro' in x['name'] and 'Max' not in x['name']]; print((pro or ph)[0]['udid'])")
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+          # The app's keyboard, not the Mac's, and no typing tutorial.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          xcodebuild test -project Assiette.xcodeproj -scheme Robot \
+            -destination "id=$SIM" -derivedDataPath build/robot -resultBundlePath build/robot.xcresult \
+            ${ONLY:+-only-testing:AssietteUITests/$ONLY} CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/robot.log | xcbeautify --renderer github-actions
+
+      - name: Pictures of the failures
+        if: failure()
+        run: |
+          mkdir -p build/robot-pictures
+          xcrun xcresulttool export attachments --path build/robot.xcresult --output-path build/robot-pictures || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: robot
+          path: |
+            build/robot-pictures
+            build/robot.log
+          retention-days: 7
 
       - name: Show compiler errors
         if: failure()
@@ -245,7 +322,7 @@ jobs:
 
   release:
     if: github.event_name == 'push'
-    needs: [engine, test, screenshots, ipa]
+    needs: [engine, test, robot, screenshots, ipa]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -22,6 +22,22 @@ enum AppTool: String, Identifiable, CaseIterable {
         }
     }
 
+    /// What it does, in a few words: the names alone do not say it.
+    var detail: String {
+        switch self {
+        case .solver: "Dîner au gramme"
+        case .week: "Calories reportées"
+        case .roadmap: "Plan et projection"
+        case .feast: "Prévoir un excès"
+        case .breakfast: "Noté en une fois"
+        case .physique: "Taille et photos"
+        case .pots: "Plats cuits d'avance"
+        case .naming: "Ajouts sans nom"
+        case .scale: "Variations du poids"
+        case .review: "Semaine passée"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .solver: "fork.knife"

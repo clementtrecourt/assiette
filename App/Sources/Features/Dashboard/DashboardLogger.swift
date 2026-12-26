@@ -162,6 +162,8 @@ struct DashboardLogger: View {
     private func type(_ row: Row) {
         appState.undo = nil
         let current = currentEntry(row)?.grams
+        // Deleted from the journal since: the digits make a new entry.
+        if current == nil { logged[row.id] = nil }
         appState.openKeypad(.grams(id: "food:\(row.id)", name: row.item.name, unit: row.item.unitSymbol,
                                    usual: row.quantities.first ?? row.item.defaultGrams, current: current) { grams in
             if let id = logged[row.id] {

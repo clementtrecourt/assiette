@@ -718,17 +718,8 @@ struct TodayDayContent: View {
     }
 
     private func delete(_ entry: JournalEntry) {
-        let item = entry.item, grams = entry.grams, day = entry.day, meal = entry.meal, time = entry.createdAt
-        let context = modelContext
         appState.closeKeypad()
-        withAnimation {
-            context.delete(entry)
-            try? context.save()
-            appState.undo = UndoNotice(text: "\(item.name) supprimé") {
-                context.insert(JournalEntry(item: item, grams: grams, day: day, meal: meal, at: time))
-                try? context.save()
-            }
-        }
+        withAnimation { appState.undo = QuickLog.remove(entry, in: modelContext) }
         impactTick += 1
     }
 
@@ -748,10 +739,13 @@ struct TodayDayContent: View {
     private func copyToToday(_ entry: JournalEntry) {
         let copy = JournalEntry(item: entry.item, grams: entry.grams, day: Date.now.startOfDay,
                                 meal: Meal.suggested(), at: nil)
-        modelContext.insert(copy)
-        try? modelContext.save()
+        let id = copy.id, context = modelContext
+        context.insert(copy)
+        try? context.save()
         successTick += 1
-        showToast("Ajouté à aujourd'hui")
+        withAnimation(.quick) {
+            appState.undo = UndoNotice(text: "\(entry.name) ajouté à aujourd'hui") { QuickLog.delete([id], in: context) }
+        }
     }
 
     /// Moves an entry to another hour of its day (keeps the minutes); the meal follows the time.
@@ -773,11 +767,10 @@ struct TodayDayContent: View {
     }
 
     private func clearDay() {
+        appState.closeKeypad()
         withAnimation {
-            for entry in entries {
-                modelContext.delete(entry)
-            }
-            try? modelContext.save()
+            let undos = entries.map { QuickLog.remove($0, in: modelContext) }
+            appState.undo = UndoNotice(text: "Journée vidée") { undos.forEach { $0.action() } }
         }
         impactTick += 1
     }
@@ -801,16 +794,20 @@ struct TodayDayContent: View {
             }
             return
         }
+        let context = modelContext
+        // Same time of day as the day before, so the copy lands in the same hour.
+        let copies = previous.map {
+            JournalEntry(item: $0.item, grams: $0.grams, day: day, meal: $0.meal, at: sameTime(of: $0.createdAt, on: day))
+        }
+        let ids = copies.map(\.id)
         withAnimation {
-            for entry in previous {
-                // Same time of day as the day before, so the copy lands in the same hour.
-                modelContext.insert(JournalEntry(item: entry.item, grams: entry.grams, day: day,
-                                                 meal: entry.meal, at: sameTime(of: entry.createdAt, on: day)))
+            copies.forEach(context.insert)
+            try? context.save()
+            appState.undo = UndoNotice(text: ids.count == 1 ? "1 aliment copié" : "\(ids.count) aliments copiés") {
+                QuickLog.delete(ids, in: context)
             }
-            try? modelContext.save()
         }
         successTick += 1
-        showToast(previous.count == 1 ? "1 aliment copié" : "\(previous.count) aliments copiés")
     }
 
     private func defaultRecipeName(meal: Meal?) -> String {

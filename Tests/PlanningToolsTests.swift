@@ -27,7 +27,7 @@ final class PlanningToolsTests: XCTestCase {
         let tuesday = monday.adding(days: 1)
         let profile = profile()
         var targets = WeekdayCalorieTargets()
-        let week = WeekBalance.week(of: tuesday, eaten: [monday: 1800], profile: profile, targets: targets, today: tuesday)
+        let week = WeekBalance.week(of: tuesday, eaten: [monday: 1800], profile: profile, targets: targets, history: TargetHistory([]), today: tuesday)
         XCTAssertEqual(week.map(\.result.target), [2000, 2200, 2000, 2000, 2000, 2000, 2000])
         for day in week { targets.carry[day.date] = day.result.carry }
 
@@ -58,7 +58,7 @@ final class PlanningToolsTests: XCTestCase {
         XCTAssertEqual(tuesday.protein, 150)
 
         // The balance leaves the day out: it must not be corrected twice.
-        let week = WeekBalance.week(of: monday, eaten: [monday: 900], profile: profile, targets: targets,
+        let week = WeekBalance.week(of: monday, eaten: [monday: 900], profile: profile, targets: targets, history: TargetHistory([]),
                                     special: store.plan.specialDays, today: monday.adding(days: 1))
         XCTAssertEqual(week[0].eaten, 3000)
         XCTAssertEqual(week[1].result.target, 1200)
