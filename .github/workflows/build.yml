@@ -16,7 +16,7 @@ on:
         description: macOS machine
         default: macos-15-intel
       shots:
-        description: Only the screenshots whose name matches this pattern, or one robot class; for bench, the commit to compare with
+        description: Only the screenshots whose name matches this pattern, or one robot class; for bench, the commit to compare with (none: only where the time goes)
         default: ""
 
 concurrency:
@@ -221,19 +221,24 @@ jobs:
 
       - name: Find the other commit
         id: base
+        if: inputs.shots != ''
         run: echo "sha=$(git rev-parse "origin/${{ inputs.shots }}" 2>/dev/null || git rev-parse "${{ inputs.shots }}")" >> "$GITHUB_OUTPUT"
 
       - name: Other build, kept from one run to the next
         id: built
+        if: inputs.shots != ''
         uses: actions/cache@v4
         with:
           path: before.app
           key: bench2-${{ runner.arch }}-${{ steps.base.outputs.sha }}
 
-      - name: Build both
+      - name: Build
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
         run: |
           set -o pipefail
           mkdir -p build
+          compares() { [ -n "$BASE" ] && [ ! -d before.app ]; }
           release() {
             (cd "$1" && xcodebuild build -project Assiette.xcodeproj -scheme Assiette -configuration Release \
               -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$2" \
@@ -242,14 +247,14 @@ jobs:
           }
           # Each build reads the database made by its own tool: the format may differ. Made while the
           # other build compiles.
-          if [ ! -d before.app ]; then
-            git worktree add --detach ../before "${{ steps.base.outputs.sha }}"
+          if compares; then
+            git worktree add --detach ../before "$BASE"
             (mkdir -p ../raw && curl -fsSL "$DATASET_URL" -o ../raw/dataset.zip && unzip -o -q ../raw/dataset.zip -d ../raw \
               && cd ../before && python3 -I tools/build_db.py ../raw/opennutrition_foods.tsv App/Resources/foods.sqlite) > build/database.log 2>&1 &
             database=$!
           fi
           release "$PWD" "$PWD/build/after"
-          if [ ! -d before.app ]; then
+          if compares; then
             wait $database || { cat build/database.log; exit 1; }
             (cd ../before && xcodegen generate)
             release "$PWD/../before" "$PWD/build/before"
@@ -263,8 +268,13 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
-          tools/perf/bench.sh "$SIM" before.app build/after/Build/Products/Release-iphonesimulator/Assiette.app build/bench
-          cat build/bench/table.md >> "$GITHUB_STEP_SUMMARY"
+          after=build/after/Build/Products/Release-iphonesimulator/Assiette.app
+          if [ -d before.app ]; then
+            tools/perf/bench.sh "$SIM" before.app "$after" build/bench
+            cat build/bench/table.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            tools/perf/profile.sh "$SIM" "$after" build/bench
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

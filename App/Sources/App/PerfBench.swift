@@ -8,6 +8,7 @@ import UIKit
 ///   -bench seed    fills an empty store, then quits
 ///   -bench launch  notes how long the launch took, then quits
 ///   -bench run     plays the whole scenario, then quits
+///   -bench loop-…  repeats one gesture for twenty seconds, for tools/perf/profile.sh
 /// Results go to Documents/bench.json; tools/perf/bench.sh compares two builds.
 @MainActor
 enum PerfBench {
@@ -17,6 +18,11 @@ enum PerfBench {
         guard let mode else { return }
         if mode == "seed" {
             seed(context)
+            exit(0)
+        }
+        if mode.hasPrefix("loop-") {
+            await pause(2)
+            await loop(String(mode.dropFirst(5)), appState, context)
             exit(0)
         }
         let monitor = MainThreadMonitor()
@@ -134,6 +140,41 @@ enum PerfBench {
             scroll.contentOffset.y = min(end, from + (CACurrentMediaTime() - start) * 2400)
             await nextFrame()
         }
+    }
+
+    private static func loop(_ gesture: String, _ appState: AppState, _ context: ModelContext) async {
+        let end = CACurrentMediaTime() + 20
+        var turn = 0
+        var logged: UUID?
+        if gesture == "digit" || gesture == "journal" {
+            appState.selectedTab = gesture == "digit" ? .progress : .today
+            logged = FoodDatabase.shared.search("yaourt", limit: 1).first.map { QuickLog.add($0.item, grams: 100, at: .now, in: context) }
+        }
+        if gesture == "letters" {
+            appState.presentAdd(.search)
+            await pause(2)
+        }
+        while CACurrentMediaTime() < end {
+            turn += 1
+            switch gesture {
+            case "digit", "journal":
+                if let logged { QuickLog.setGrams(Double(100 + turn % 50), of: logged, in: context) }
+                await pause(0.05)
+            case "search":
+                appState.presentAdd(.search)
+                await pause(0.8)
+                appState.addFlow = nil
+                await pause(0.4)
+            case "letters":
+                let input = firstResponder() as? UIKeyInput
+                if turn % 12 < 6 { input?.insertText(String(Array("poulet")[turn % 12])) } else { input?.deleteBackward() }
+                await pause(0.12)
+            default:
+                appState.selectedTab = [.today, .program, .profile, .progress][turn % 4]
+                await pause(0.3)
+            }
+        }
+        if let logged { QuickLog.delete([logged], in: context) }
     }
 
     // MARK: Data
