@@ -1,3 +1,4 @@
+import Observation
 import SwiftData
 import SwiftUI
 import UIKit
@@ -62,8 +63,9 @@ struct AddFlowView: View {
     @State private var context: LogContext
     /// Food opened from search: its quantity screen replaces the tabs inside the panel.
     @State private var openedItem: FoodItem?
-    /// Nutrients of the quantity typed on that screen, previewed in the header.
-    @State private var pending: AddEntryPending?
+    /// Nutrients of the quantity typed on the quantity screen, observed only by the remaining bars
+    /// so keypad taps never re-evaluate `AddFlowView` or the hidden search underneath.
+    @State private var pendingState = AddFlowPendingState()
     @State private var restarts = 0
     @State private var returns = 0
 
@@ -77,7 +79,7 @@ struct AddFlowView: View {
     /// panel with rounded top corners and a grabber (drag it down to close).
     var body: some View {
         VStack(spacing: 0) {
-            AddFlowHeader(context: $context, pending: pending, onClose: { dismiss() })
+            AddFlowHeader(context: $context, pendingState: pendingState, onClose: { dismiss() })
             ZStack {
                 // Kept underneath, so that coming back finds the same search and the same checks.
                 VStack(spacing: 0) {
@@ -133,7 +135,7 @@ struct AddFlowView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .onPreferenceChange(AddEntryPendingKey.self) { value in
-            pending = value
+            if pendingState.pending != value { pendingState.pending = value }
         }
         .onAppear {
             // CI screenshot: quantity screen inside the panel.
@@ -167,11 +169,32 @@ struct AddFlowView: View {
     }
 }
 
+/// Isolated observation box for the quantity screen's live preview in the header.
+@Observable
+@MainActor
+private final class AddFlowPendingState {
+    var pending: AddEntryPending?
+}
+
+/// Observes `pendingState` on its own so keypad taps only redraw the remaining bars.
+private struct AddFlowRemainingHost: View {
+    let contextDay: Date
+    let pendingState: AddFlowPendingState
+
+    var body: some View {
+        DayRemainingView(day: pendingState.pending?.day ?? contextDay,
+                         pending: pendingState.pending?.nutrients)
+            .frame(maxWidth: .infinity)
+            // Visual block (cap top to lower bar) centred on the buttons like MF.
+            .padding(.bottom, 4)
+    }
+}
+
 /// Close button, time chip and the remaining-of-the-day mini bars.
 private struct AddFlowHeader: View {
     @Binding var context: LogContext
     /// Food being added on the quantity screen (previewed in what is left).
-    var pending: AddEntryPending?
+    let pendingState: AddFlowPendingState
     let onClose: () -> Void
 
     @State private var showingTime = false
@@ -207,10 +230,7 @@ private struct AddFlowHeader: View {
                     .presentationCompactAdaptation(.popover)
             }
 
-            DayRemainingView(day: pending?.day ?? context.day, pending: pending?.nutrients)
-                .frame(maxWidth: .infinity)
-                // Visual block (cap top to lower bar) centred on the buttons like MF.
-                .padding(.bottom, 4)
+            AddFlowRemainingHost(contextDay: context.day, pendingState: pendingState)
 
             // Meal of the entries: its own icon, so that it can be read without opening the menu.
             Menu {

@@ -32,8 +32,11 @@ struct AddEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.weekdayCalorieTargets) private var overrides
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-    @Query private var favoriteMatches: [FavoriteFood]
+    @State private var home = HomeStore.shared
+    /// Immediate local override while `HomeStore` refreshes after a favorite toggle.
+    @State private var favoriteOverride: Bool?
+    /// Targets loaded once for days outside `HomeStore`'s cached week.
+    @State private var fallbackTargets: NutrientValues?
 
     @Environment(AppState.self) private var appState
     /// Replaced when "Modifier" corrects the food from here.
@@ -76,8 +79,6 @@ struct AddEntrySheet: View {
         self.onLogged = onLogged
         self.onBack = onBack
         self.contextTime = context.time
-        let key = item.id
-        _favoriteMatches = Query(filter: #Predicate<FavoriteFood> { $0.key == key })
         let remembered = UserDefaults.standard.object(forKey: AddEntrySheet.defaultsKey(for: item)) as? Double
         let grams: Double
         if let remembered, remembered > 0, item.source != .quickAdd {
@@ -101,8 +102,6 @@ struct AddEntrySheet: View {
         self.entry = entry
         self.onLogged = nil
         self.contextTime = nil
-        let key = item.id
-        _favoriteMatches = Query(filter: #Predicate<FavoriteFood> { $0.key == key })
         let initial = AddEntrySheet.initialQuantity(grams: entry.grams, item: item)
         _unit = State(initialValue: initial.unit)
         _quantityText = State(initialValue: initial.text)
@@ -171,8 +170,14 @@ struct AddEntrySheet: View {
 
     private var servingGrams: Double? { AddEntrySheet.servingGrams(of: item) }
     private var isQuickAdd: Bool { item.source == .quickAdd }
-    private var isFavorite: Bool { !favoriteMatches.isEmpty }
+    private var isFavorite: Bool { favoriteOverride ?? home.favorites.contains { $0.id == item.id } }
     private var quantity: Double? { AddEntrySheet.parse(quantityText) }
+    private var dayTargets: NutrientValues? {
+        DayNutritionLookup.cachedTargets(for: entryDay, in: home) ?? fallbackTargets
+    }
+    private var targetTaskKey: DayNutritionLookup.TargetKey {
+        DayNutritionLookup.TargetKey(day: entryDay, digestToday: home.digest?.today, overrides: overrides)
+    }
 
     private var packageGrams: Double? {
         guard !isQuickAdd, let grams = item.packageGrams, grams > 0 else { return nil }
@@ -313,6 +318,8 @@ struct AddEntrySheet: View {
             .slideCover(isPresented: $showRecipeEditor) { RecipeEditor(recipe: editedCustomFood, onSaved: take) }
             .sensoryFeedback(.selection, trigger: favoriteToggles)
             .onAppear(perform: appear)
+            .onChange(of: home.favorites) { _, _ in favoriteOverride = nil }
+            .task(id: targetTaskKey) { loadFallbackTargets() }
             // The add sheet header previews what will be left with this quantity.
             .preference(key: AddEntryPendingKey.self,
                         value: pendingPortion.map { AddEntryPending(day: entryDay, nutrients: $0) })
@@ -374,6 +381,7 @@ struct AddEntrySheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Badges 63 pt under the panel top (aligned pair), header included.
                 AddEntryMacroSummary(per100: item.per100, portion: portion)
+                    .equatable()
                     .padding(.top, 18)
                 if !isQuickAdd {
                     // MF: tiles 13 pt under the macro labels.
@@ -406,6 +414,7 @@ struct AddEntrySheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     AddEntryMacroSummary(per100: item.per100, portion: portion)
+                        .equatable()
                         .padding(.top, 10)
                     if !isQuickAdd {
                         actionsRow
@@ -436,6 +445,8 @@ struct AddEntrySheet: View {
             .slideCover(isPresented: $showRecipeEditor) { RecipeEditor(recipe: editedCustomFood, onSaved: take) }
             .sensoryFeedback(.selection, trigger: favoriteToggles)
             .onAppear(perform: appear)
+            .onChange(of: home.favorites) { _, _ in favoriteOverride = nil }
+            .task(id: targetTaskKey) { loadFallbackTargets() }
         }
         .presentationBackground(Theme.raised)
     }
@@ -471,10 +482,8 @@ struct AddEntrySheet: View {
             actionTile("Modifier", systemImage: "pencil", action: openEditor)
                 .accessibilityLabel(item.source == .custom ? "Modifier l'aliment"
                                                            : "Créer un aliment personnalisé à partir de celui-ci")
-            ShareLink(item: shareText) {
-                actionTileLabel("Partager", systemImage: "square.and.arrow.up", tint: Theme.textPrimary)
-            }
-            .buttonStyle(.plain)
+            AddEntryShareTile(item: item)
+                .equatable()
             // MF: every action icon in the same light foreground; the heart only fills.
             actionTile("Favori", systemImage: isFavorite ? "heart.fill" : "heart", action: toggleFavorite)
                 .accessibilityLabel(isFavorite ? "Retirer des favoris" : "Ajouter aux favoris")
@@ -511,17 +520,8 @@ struct AddEntrySheet: View {
         .contentShape(Rectangle())
     }
 
-    /// Plain-text summary shared from the "Partager" tile.
-    private var shareText: String {
-        let v = item.per100
-        let macros = Theme.macroOrder
-            .map { "\(Formatters.number(v.value($0), maxFractionDigits: 1)) g \($0.label.lowercased())" }
-            .joined(separator: ", ")
-        return "\(item.name) — pour 100 \(item.unitSymbol) : \(Formatters.kcal(v.calories)), \(macros)"
-    }
-
     private var dayShare: some View {
-        let targets = profiles.first?.targets(on: entryDay, overrides: overrides)
+        let targets = dayTargets
         // MF: ring tops 38 pt under the heading cap.
         return VStack(alignment: .leading, spacing: 26) {
             Text("Impact sur les objectifs")
@@ -812,11 +812,23 @@ struct AddEntrySheet: View {
 
     // MARK: - Actions
 
+    private func loadFallbackTargets() {
+        if DayNutritionLookup.cachedTargets(for: entryDay, in: home) == nil {
+            fallbackTargets = DayNutritionLookup.fetchTargets(for: entryDay, overrides: overrides, in: modelContext)
+        } else if fallbackTargets != nil {
+            fallbackTargets = nil
+        }
+    }
+
     private func toggleFavorite() {
-        if favoriteMatches.isEmpty {
+        let key = item.id
+        let existing = (try? modelContext.fetch(FetchDescriptor<FavoriteFood>(predicate: #Predicate { $0.key == key }))) ?? []
+        if existing.isEmpty {
             modelContext.insert(FavoriteFood(item: item))
+            favoriteOverride = true
         } else {
-            for favorite in favoriteMatches { modelContext.delete(favorite) }
+            for favorite in existing { modelContext.delete(favorite) }
+            favoriteOverride = false
         }
         try? modelContext.save()
         favoriteToggles += 1
@@ -937,9 +949,42 @@ enum AddEntryPanel {
     }
 }
 
+/// Share tile isolated as `Equatable` so typing digits never rebuilds `ShareLink` or formats share text.
+private struct AddEntryShareTile: View, Equatable {
+    let item: FoodItem
+
+    private var shareText: String {
+        let v = item.per100
+        let macros = Theme.macroOrder
+            .map { "\(Formatters.number(v.value($0), maxFractionDigits: 1)) g \($0.label.lowercased())" }
+            .joined(separator: ", ")
+        return "\(item.name) — pour 100 \(item.unitSymbol) : \(Formatters.kcal(v.calories)), \(macros)"
+    }
+
+    var body: some View {
+        ShareLink(item: shareText) {
+            VStack(spacing: 2) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.hex(0x2E2E2E), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text("Partager")
+                    .font(Theme.font(15, .regular, relativeTo: .footnote))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// Big kcal + G / P / L for the current quantity, each macro with a filled pill showing the
 /// share of the food's energy it provides.
-private struct AddEntryMacroSummary: View {
+private struct AddEntryMacroSummary: View, Equatable {
     let per100: NutrientValues
     let portion: NutrientValues
 

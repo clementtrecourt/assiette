@@ -61,8 +61,9 @@ struct QuickAddSheet: View {
     /// Set by the first tap: a second one may already be on its way when the page starts to leave.
     @State private var isSaved = false
     @FocusState private var focus: QuickAddField?
-    /// Latest quick adds, to log one again in one tap.
-    @Query private var recentAdds: [JournalEntry]
+    /// Latest distinct quick adds derived once from `HomeStore`, never re-queried per keystroke.
+    @State private var home = HomeStore.shared
+    @State private var repeatableEntries: [LoggedFood] = []
 
     init(context: LogContext, onLogged: (() -> Void)? = nil) {
         self.init(context: context, isEmbedded: false, onLogged: onLogged)
@@ -73,11 +74,6 @@ struct QuickAddSheet: View {
         self.context = context
         self.isEmbedded = isEmbedded
         self.onLogged = onLogged
-        let quick = FoodSource.quickAdd.rawValue
-        var latest = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.sourceRaw == quick },
-                                                   sortBy: [SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
-        latest.fetchLimit = 30
-        _recentAdds = Query(latest)
         if let estimate {
             _name = State(initialValue: estimate.name)
             _caloriesText = State(initialValue: Formatters.number(estimate.kcal, maxFractionDigits: 0))
@@ -211,6 +207,8 @@ struct QuickAddSheet: View {
                 withAnimation(.quick) { proxy.scrollTo(field, anchor: .bottom) }
             }
         }
+        .onAppear { refreshRepeatable() }
+        .onChange(of: home.history) { _, _ in refreshRepeatable() }
         .task {
             // Keyboard first. The energy follows from the macros, so typing starts with them.
             await SlideCoverMotion.untilSettled(slideCover)
@@ -220,28 +218,51 @@ struct QuickAddSheet: View {
 
     // MARK: - Again
 
-    /// Last three different quick adds.
-    private var repeatable: [JournalEntry] {
+    private func refreshRepeatable() {
         var seen = Set<String>()
-        return Array(recentAdds.filter { entry in
-            let n = entry.nutrients
-            return seen.insert([n.calories, n.carbs, n.protein, n.fat].map { String(Int($0.rounded())) }.joined(separator: "|")).inserted
-        }.prefix(3))
+        var out: [LoggedFood] = []
+        if home.isReady {
+            for entry in home.history.reversed() where entry.item.source == .quickAdd {
+                let n = entry.item.per100.forGrams(entry.grams)
+                let key = "\(Int(n.calories.rounded()))|\(Int(n.carbs.rounded()))|\(Int(n.protein.rounded()))|\(Int(n.fat.rounded()))"
+                if seen.insert(key).inserted {
+                    out.append(entry)
+                    if out.count >= 3 { break }
+                }
+            }
+        } else {
+            let quick = FoodSource.quickAdd.rawValue
+            var latest = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.sourceRaw == quick },
+                                                       sortBy: [SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
+            latest.fetchLimit = 30
+            let entries = (try? modelContext.fetch(latest)) ?? []
+            for entry in entries {
+                let logged = LoggedFood(entry)
+                let n = logged.item.per100.forGrams(logged.grams)
+                let key = "\(Int(n.calories.rounded()))|\(Int(n.carbs.rounded()))|\(Int(n.protein.rounded()))|\(Int(n.fat.rounded()))"
+                if seen.insert(key).inserted {
+                    out.append(logged)
+                    if out.count >= 3 { break }
+                }
+            }
+        }
+        if out != repeatableEntries { repeatableEntries = out }
     }
 
     @ViewBuilder
     private var repeatRow: some View {
-        let entries = repeatable
+        let entries = repeatableEntries
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Déjà notés").font(Theme.caption).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 8) {
                     ForEach(entries) { entry in
+                        let nutrients = entry.item.per100.forGrams(entry.grams)
                         Button { again(entry) } label: {
                             VStack(spacing: 1) {
-                                Text(entry.name == NamingView.unnamed ? "P \(Formatters.number(entry.nutrients.protein, maxFractionDigits: 0)) g" : entry.name)
+                                Text(entry.item.name == NamingView.unnamed ? "P \(Formatters.number(nutrients.protein, maxFractionDigits: 0)) g" : entry.item.name)
                                     .font(Theme.font(13, .medium, relativeTo: .footnote))
-                                Text(Formatters.kcal(entry.nutrients.calories))
+                                Text(Formatters.kcal(nutrients.calories))
                                     .font(Theme.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
                             }
                             .foregroundStyle(Theme.textPrimary)
@@ -252,7 +273,7 @@ struct QuickAddSheet: View {
                             .background(Theme.raised2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Noter encore \(entry.name), \(Formatters.kcal(entry.nutrients.calories))")
+                        .accessibilityLabel("Noter encore \(entry.item.name), \(Formatters.kcal(nutrients.calories))")
                     }
                 }
             }
@@ -260,7 +281,7 @@ struct QuickAddSheet: View {
         }
     }
 
-    private func again(_ entry: JournalEntry) {
+    private func again(_ entry: LoggedFood) {
         guard !isSaved else { return }
         isSaved = true
         QuickLog.add(entry.item, grams: entry.grams, at: context, in: modelContext)

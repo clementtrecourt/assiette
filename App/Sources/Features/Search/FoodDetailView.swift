@@ -12,8 +12,9 @@ struct FoodDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.weekdayCalorieTargets) private var overrides
-    @Query private var favoriteMatches: [FavoriteFood]
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
+    @State private var home = HomeStore.shared
+    @State private var favoriteOverride: Bool?
+    @State private var fallbackTargets: NutrientValues?
 
     @State private var basis: FoodDetailBasis
     @State private var showAddSheet = false
@@ -25,12 +26,16 @@ struct FoodDetailView: View {
         self.item = item
         self.context = context
         self.onLogged = onLogged
-        let key = item.id
-        _favoriteMatches = Query(filter: #Predicate<FavoriteFood> { $0.key == key })
         _basis = State(initialValue: (item.servingGrams ?? 0) > 0 ? .serving : .hundred)
     }
 
-    private var isFavorite: Bool { !favoriteMatches.isEmpty }
+    private var isFavorite: Bool { favoriteOverride ?? home.favorites.contains { $0.id == item.id } }
+    private var dayTargets: NutrientValues? {
+        DayNutritionLookup.cachedTargets(for: context.day.startOfDay, in: home) ?? fallbackTargets
+    }
+    private var targetTaskKey: DayNutritionLookup.TargetKey {
+        DayNutritionLookup.TargetKey(day: context.day.startOfDay, digestToday: home.digest?.today, overrides: overrides)
+    }
     private var hasServing: Bool { (item.servingGrams ?? 0) > 0 }
 
     private var referenceGrams: Double {
@@ -69,7 +74,7 @@ struct FoodDetailView: View {
                     .padding(.top, 14)
                     .padding(.bottom, 8)
 
-                SearchMacroColumns(values: values, targets: profiles.first?.targets(on: context.day, overrides: overrides))
+                SearchMacroColumns(values: values, targets: dayTargets)
                     .padding(.vertical, 14)
                     .themedCard()
 
@@ -123,6 +128,15 @@ struct FoodDetailView: View {
         }
         .sensoryFeedback(.selection, trigger: favoriteToggles)
         .sensoryFeedback(.success, trigger: loggedCount)
+        .onChange(of: home.favorites) { _, _ in favoriteOverride = nil }
+        .task(id: targetTaskKey) {
+            let day = context.day.startOfDay
+            if DayNutritionLookup.cachedTargets(for: day, in: home) == nil {
+                fallbackTargets = DayNutritionLookup.fetchTargets(for: day, overrides: overrides, in: modelContext)
+            } else if fallbackTargets != nil {
+                fallbackTargets = nil
+            }
+        }
     }
 
     // MARK: Header
@@ -227,10 +241,14 @@ struct FoodDetailView: View {
     // MARK: Actions
 
     private func toggleFavorite() {
-        if favoriteMatches.isEmpty {
+        let key = item.id
+        let existing = (try? modelContext.fetch(FetchDescriptor<FavoriteFood>(predicate: #Predicate { $0.key == key }))) ?? []
+        if existing.isEmpty {
             modelContext.insert(FavoriteFood(item: item))
+            favoriteOverride = true
         } else {
-            for favorite in favoriteMatches { modelContext.delete(favorite) }
+            for favorite in existing { modelContext.delete(favorite) }
+            favoriteOverride = false
         }
         try? modelContext.save()
         favoriteToggles += 1
