@@ -12,7 +12,10 @@ struct KeypadSession {
     var maxDigits = 4
     var closeTitle = "OK"
     /// Line above the keys, from the digits and `isLiteral`.
-    var label: (String, Bool) -> String
+    var label: (String, Bool) -> String = { _, _ in "" }
+    /// Takes the place of that line when the number needs more room. The keypad covers half the
+    /// page: what is typed shows here, never only in the page underneath.
+    var panel: ((String) -> AnyView)?
     /// Title of the button that switches between the guessed and the literal number (nil = no guess).
     var alternative: (String, Bool) -> String? = { _, _ in nil }
     var onChange: (String, Bool) -> Void
@@ -96,26 +99,7 @@ struct DockKeypad: View {
     var body: some View {
         if let session {
             VStack(spacing: 6) {
-                HStack(spacing: 10) {
-                    Text(session.label(session.digits, session.isLiteral))
-                        .font(Theme.font(15, .medium, relativeTo: .body))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 4)
-                    if let title = session.alternative(session.digits, session.isLiteral) {
-                        Button(title) {
-                            var next = session
-                            next.isLiteral.toggle()
-                            apply(next)
-                        }
-                        .font(Theme.font(14, .bold, relativeTo: .subheadline))
-                        .foregroundStyle(Theme.good)
-                        .buttonStyle(.plain)
-                    }
-                }
-                .frame(height: 30)
-                .padding(.horizontal, 6)
+                if let panel = session.panel { panel(session.digits) } else { line(session) }
                 ForEach(0..<3, id: \.self) { row in
                     HStack(spacing: 6) {
                         ForEach(1...3, id: \.self) { column in digit(row * 3 + column) }
@@ -142,6 +126,29 @@ struct DockKeypad: View {
             .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: Theme.hairline) }
             .transition(.move(edge: .bottom))
         }
+    }
+
+    private func line(_ session: KeypadSession) -> some View {
+        HStack(spacing: 10) {
+            Text(session.label(session.digits, session.isLiteral))
+                .font(Theme.font(15, .medium, relativeTo: .body))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if let title = session.alternative(session.digits, session.isLiteral) {
+                Button(title) {
+                    var next = session
+                    next.isLiteral.toggle()
+                    apply(next)
+                }
+                .font(Theme.font(14, .bold, relativeTo: .subheadline))
+                .foregroundStyle(Theme.good)
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(height: 30)
+        .padding(.horizontal, 6)
     }
 
     private func digit(_ value: Int) -> some View {

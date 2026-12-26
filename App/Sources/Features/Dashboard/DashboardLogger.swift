@@ -29,9 +29,8 @@ struct DashboardLogger: View {
     /// Two rows of four fit above the search bar; the third shows after a short scroll.
     private static let tiles = 12
 
-    var body: some View {
+    private var suggestions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            WeighInCard(weights: weights)
             if UsualBreakfast.isPending(entries, now: DemoSupport.now) { breakfast }
             if !rows.isEmpty {
                 Text("Vos habitudes vers \(rankedHour) h")
@@ -41,6 +40,13 @@ struct DashboardLogger: View {
                 grid
             }
             if Calendar.current.component(.hour, from: DemoSupport.now) >= 16, left >= 250 { solver }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WeighInCard(weights: weights)
+            suggestions
         }
         .onAppear { if rows.isEmpty { refresh() } }
         .onChange(of: scenePhase) { _, phase in
@@ -236,20 +242,19 @@ struct DashboardLogger: View {
     }
 }
 
-/// Morning weigh-in with the keypad already open: three digits, saved on its own.
+/// Morning weigh-in: the keypad opens on its own, three digits, saved on its own. The number shows
+/// in the keypad (`WeighInPanel`); this card is the way back to it after "Plus tard".
 struct WeighInCard: View {
     static let keypadID = "weight"
     private static let skippedKey = "weighIn.skippedDay"
 
     let weights: [WeightEntry]
     @Environment(AppState.self) private var appState
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WeighInCard.skippedKey) private var skippedDay = ""
 
     private var today: String { EngineDayKey.string(.now) }
     private var isTyping: Bool { appState.keypad?.id == Self.keypadID }
-    private var digits: String { isTyping ? appState.keypad?.digits ?? "" : "" }
 
     /// Only for someone who weighs in regularly, in the morning, until today's weight is known
     /// (typed here or read from Apple Health).
@@ -261,8 +266,9 @@ struct WeighInCard: View {
 
     var body: some View {
         let isDue = Self.isDue(weights, now: DemoSupport.now)
-        Group {
-            if isDue, let last = weights.last?.kg { card(last: last) }
+        // A stack, not a Group: the handlers below must live while there is no card to show.
+        VStack(spacing: 0) {
+            if isDue, !isTyping { card }
         }
         .onAppear { openIfNeeded(isDue) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { openIfNeeded(isDue) } }
@@ -274,10 +280,48 @@ struct WeighInCard: View {
         }
     }
 
-    private func card(last: Double) -> some View {
+    private var card: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Text("Votre poids ce matin").font(Theme.headline)
+                Spacer(minLength: 4)
+                Text("Noter").font(Theme.callout).foregroundStyle(Theme.textSecondary)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textQuaternary)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(14)
+            .themedCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 10)
+    }
+
+    private func openIfNeeded(_ isDue: Bool) {
+        guard isDue, skippedDay != today, appState.keypad == nil, appState.selectedTab == .progress,
+              appState.tool == nil, appState.addFlow == nil else { return }
+        open()
+    }
+
+    private func open() {
+        guard !isTyping, let last = weights.last?.kg else { return }
+        appState.openKeypad(KeypadSession(id: Self.keypadID, maxDigits: 5, closeTitle: "Plus tard",
+                                          panel: { AnyView(WeighInPanel(digits: $0, last: last)) }, onChange: { _, _ in },
+                                          onClose: { skippedDay = today }))
+    }
+}
+
+/// The weight being typed, right above the keys.
+struct WeighInPanel: View {
+    let digits: String
+    let last: Double
+    @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
         let reading = EngineTyping.weight(digits, last: last)
         let text = reading?.text ?? "\(Int(last / 10))–,––"
-        return VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Text("Votre poids ce matin").font(Theme.callout).foregroundStyle(Theme.textSecondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 HStack(spacing: 0) {
@@ -286,7 +330,6 @@ struct WeighInCard: View {
                     }
                 }
                 .font(Theme.font(38, .bold, relativeTo: .largeTitle))
-                .monospacedDigit()
                 Text("kg").font(Theme.title).foregroundStyle(Theme.textSecondary)
             }
             .accessibilityElement(children: .ignore)
@@ -303,11 +346,7 @@ struct WeighInCard: View {
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity)
-        .padding(14)
-        .themedCard()
-        .contentShape(Rectangle())
-        .onTapGesture { open() }
-        .id(Self.keypadID)
+        .padding(.vertical, 8)
         // Saved after a short pause: a fourth digit still changes how the first three read.
         .task(id: digits) {
             guard let reading, let kg = reading.kg, !reading.needsConfirmation else { return }
@@ -316,20 +355,9 @@ struct WeighInCard: View {
         }
     }
 
-    private func openIfNeeded(_ isDue: Bool) {
-        guard isDue, skippedDay != today, appState.keypad == nil, appState.selectedTab == .progress,
-              appState.tool == nil, appState.addFlow == nil else { return }
-        open()
-    }
-
-    private func open() {
-        guard !isTyping else { return }
-        appState.openKeypad(KeypadSession(id: Self.keypadID, maxDigits: 5, closeTitle: "Plus tard",
-                                          label: { _, _ in "Pesée" }, onChange: { _, _ in },
-                                          onClose: { skippedDay = today }))
-    }
-
     private func save(_ kg: Double) {
+        // The panel stays on screen while the keypad slides away: a second tap must not save twice.
+        guard appState.keypad?.id == WeighInCard.keypadID else { return }
         let entry = WeightEntry(date: .now, kg: kg)
         let context = modelContext
         context.insert(entry)

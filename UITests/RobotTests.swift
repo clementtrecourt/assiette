@@ -302,6 +302,28 @@ final class LibraryRobot: RobotCase {
         see(element(startingWith: "Recette robot"), "the recipe back")
     }
 
+    /// The keypad opens by itself in the morning: the weight must be readable without scrolling.
+    func testMorningWeighInNeedsNoScroll() {
+        launch(["-morning"])
+        let weight = element("Poids à saisir")
+        see(weight, "the weight to type")
+        let firstKey = app.buttons["1"]
+        see(firstKey, "the keypad")
+        XCTAssertTrue(weight.frame.maxY <= firstKey.frame.minY && weight.frame.maxY > firstKey.frame.minY - 120,
+                      "the weight is not right above the keys: \(weight.frame), keys \(firstKey.frame)")
+        tap("Plus tard")
+        gone(firstKey, "the keypad")
+        let card = element(startingWith: "Votre poids ce matin")
+        scrollTo(card, "the card")
+        tap(card)
+        see(weight, "the weight to type, again")
+        key("850")
+        see(element(containing: "Pesée enregistrée · 78,5"), "saved on its own")
+        gone(card, "the card")
+        tap("Annuler")
+        see(card, "the card, once undone")
+    }
+
     func testWeighInAddedDeletedAndBack() {
         app.tabBars.buttons.element(boundBy: 2).press(forDuration: 0.8)
         tap(element(startingWith: "Pesée"), "Pesée")
