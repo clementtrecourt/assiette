@@ -63,7 +63,14 @@ class RobotCase: XCTestCase {
     }
 
     func scrollTo(_ target: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<12 where !(target.exists && target.isHittable) { app.swipeUp(velocity: .slow) }
+        // A tile under the search bar counts as hittable, but the tap lands on the bar.
+        let bar = app.tabBars.firstMatch
+        let floor = bar.exists ? bar.frame.minY - 60 : app.frame.maxY
+        func isShown() -> Bool { target.exists && target.isHittable && target.frame.midY < floor }
+        // The page may still be loading, and may open below what is looked for.
+        for _ in 0..<10 where !isShown() { usleep(200_000) }
+        for _ in 0..<12 where !isShown() { app.swipeUp(velocity: .slow) }
+        if !target.exists { for _ in 0..<12 where !isShown() { app.swipeDown(velocity: .slow) } }
         XCTAssertTrue(target.exists, "not found while scrolling: \(what)", file: file, line: line)
     }
 
