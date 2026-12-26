@@ -17,10 +17,6 @@ struct InsightScaffold<Top: View, Content: View>: View {
     let content: Content
 
     @State private var showingExplanation = false
-    @Environment(\.dismiss) private var dismiss
-
-    /// MF (aligned pair): the bar's chevron and title sit 5 pt lower than UIKit's.
-    private static var barItemOffset: CGFloat { 5 }
 
     init(title: String, explanation: String, @ViewBuilder top: () -> Top, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -45,38 +41,9 @@ struct InsightScaffold<Top: View, Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .background(Theme.background.ignoresSafeArea())
-        // MF: no hairline under the bar. Transparent system bar (no shadow in any state) over a
-        // raised strip painted across the status bar + bar area, above the scrolling content.
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .overlay(alignment: .top) {
-            Color.clear.frame(height: 0).background(Theme.raised)
-        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        // Custom chevron (MF size and height); the edge swipe back stays enabled.
-        .navigationBarBackButtonHidden(true)
-        .background(InsightSwipeBackEnabler())
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    // MF: 8 × 14 pt chevron, 3 pt stroke, ~20 pt from the screen edge.
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.leading, 3)
-                        .frame(width: 44, height: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .offset(y: Self.barItemOffset)
-                .accessibilityLabel("Retour")
-            }
-            ToolbarItem(placement: .principal) {
-                InsightNavigationTitle(title: title)
-                    .offset(y: Self.barItemOffset)
-            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showingExplanation = true
@@ -85,7 +52,6 @@ struct InsightScaffold<Top: View, Content: View>: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                 }
-                .offset(y: Self.barItemOffset)
                 .accessibilityLabel("Comprendre cet écran")
             }
         }
@@ -95,50 +61,7 @@ struct InsightScaffold<Top: View, Content: View>: View {
     }
 }
 
-/// Keeps the edge swipe back working on a screen whose system back button is hidden: while the
-/// screen is shown, the navigation controller's pop gesture asks this controller instead of
-/// UIKit (which refuses to begin without a back button); the previous delegate is restored after.
-private struct InsightSwipeBackEnabler: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller {
-        Controller()
-    }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {}
-
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        private weak var popGesture: UIGestureRecognizer?
-        private weak var previousDelegate: UIGestureRecognizerDelegate?
-
-        override func loadView() {
-            view = UIView()
-            view.isUserInteractionEnabled = false
-            view.backgroundColor = .clear
-        }
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
-            if gesture.delegate !== self {
-                previousDelegate = gesture.delegate
-                gesture.delegate = self
-            }
-            popGesture = gesture
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            if let popGesture, popGesture.delegate === self {
-                popGesture.delegate = previousDelegate
-            }
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigationController?.viewControllers.count ?? 0) > 1
-        }
-    }
-}
-
-/// Navigation bar title of the detail screens (reference: 18 pt regular, not the system semibold).
+/// Title of a sheet, as in the navigation bars (18 pt regular).
 struct InsightNavigationTitle: View {
     let title: String
 
@@ -827,7 +750,7 @@ struct InsightHistory<Item: Identifiable, Trailing: View>: View {
 
     var body: some View {
         ForEach(groups) { group in
-            InsightSectionTitle(title: InsightCalendar.monthTitle(group.month))
+            InsightSectionTitle(title: CoachingFormat.capitalized(InsightCalendar.monthTitle(group.month)))
             LazyVStack(spacing: 0) {
                 ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
                     if index > 0 {

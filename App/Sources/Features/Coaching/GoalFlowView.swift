@@ -416,7 +416,7 @@ struct GoalFlowHeader: View {
                 HStack {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 15.5, weight: .bold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

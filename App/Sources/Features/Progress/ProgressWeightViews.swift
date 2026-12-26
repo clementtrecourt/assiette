@@ -68,7 +68,7 @@ struct ProgressWeightRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Formatters.dayTitle(entry.date))
+                Text(TodayDayFormat.title(for: entry.date))
                     .foregroundStyle(Theme.textPrimary)
                 Text(entry.date.formatted(.dateTime.hour().minute().locale(Formatters.locale)))
                     .font(Theme.caption)
