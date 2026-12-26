@@ -42,7 +42,7 @@ actor FoodAutoIcon {
         if let stored = answers[key] { return Self.decode(stored) }
         if let task = inFlight[key] { return await task.value }
         let task = Task.detached(priority: .utility) {
-            Self.pick(FoodDatabase.shared.search(key, kinds: [.everyday, .prepared, .restaurant], limit: 40))
+            Self.pick(FoodDatabase.shared.search(key, kinds: [.everyday, .prepared, .restaurant], limit: 20))
         }
         inFlight[key] = task
         let choice = await task.value

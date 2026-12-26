@@ -50,6 +50,8 @@ struct CustomFoodsListView: View {
     @State private var loggedTick = 0
     @State private var deleteTick = 0
     @State private var didLog = false
+    /// Cached filtered rows so scrolling and unrelated state changes skip re-sorting and folding.
+    @State private var displayedFoods: [CustomFood] = []
 
     init(pickContext: LogContext?, onLogged: (() -> Void)? = nil) {
         self.pickContext = pickContext
@@ -58,20 +60,28 @@ struct CustomFoodsListView: View {
 
     private var isPicking: Bool { pickContext != nil }
 
-    private var segmentFoods: [CustomFood] {
-        allFoods
-            .filter { segment == .recipes ? $0.isRecipe : !$0.isRecipe }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    private var filterKey: CustomFoodsFilterKey {
+        CustomFoodsFilterKey(
+            segment: segment,
+            query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+            count: allFoods.count,
+            firstID: allFoods.first?.id,
+            firstName: allFoods.first?.name
+        )
     }
 
-    private var filteredFoods: [CustomFood] {
+    private func refreshDisplayedFoods() {
+        let inSegment = allFoods
+            .filter { segment == .recipes ? $0.isRecipe : !$0.isRecipe }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return segmentFoods }
-        return segmentFoods.filter { CustomFoodsText.matches(query, name: $0.name, brand: $0.brand) }
+        displayedFoods = query.isEmpty
+            ? inSegment
+            : inSegment.filter { CustomFoodsText.matches(query, name: $0.name, brand: $0.brand) }
     }
 
     var body: some View {
-        let foods = filteredFoods
+        let foods = displayedFoods
         List {
             if foods.isEmpty {
                 emptyState
@@ -115,10 +125,13 @@ struct CustomFoodsListView: View {
         .navigationTitle("Aliments et recettes")
         .onAppear {
             // Opened from the "Recettes" tab: show them first, when there are any.
-            guard !didChooseSegment else { return }
-            didChooseSegment = true
-            if isPicking, allFoods.contains(where: \.isRecipe) { segment = .recipes }
+            if !didChooseSegment {
+                didChooseSegment = true
+                if isPicking, allFoods.contains(where: \.isRecipe) { segment = .recipes }
+            }
+            refreshDisplayedFoods()
         }
+        .onChange(of: filterKey) { _, _ in refreshDisplayedFoods() }
         .animation(.default, value: segment)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -139,6 +152,7 @@ struct CustomFoodsListView: View {
             }
         }
         .slideCover(item: $sheet, onDismiss: {
+            refreshDisplayedFoods()
             if didLog {
                 didLog = false
                 onLogged?()
@@ -155,11 +169,13 @@ struct CustomFoodsListView: View {
     /// The row every food list uses, for one serving when known. While picking, "+" logs it at once,
     /// as in the search.
     private func row(for food: CustomFood) -> some View {
-        HStack(spacing: 0) {
+        let item = food.item
+        return HStack(spacing: 0) {
             Button {
-                sheet = isPicking ? .log(food.item) : .edit(food)
+                sheet = isPicking ? .log(item) : .edit(food)
             } label: {
-                FoodRowView(item: food.item, grams: isPicking ? QuickLog.usualGrams(of: food.item) : nil)
+                FoodRowView(item: item, grams: isPicking ? QuickLog.usualGrams(of: item) : nil)
+                    .equatable()
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -310,4 +326,12 @@ struct CustomFoodsListView: View {
             try? modelContext.save()
         }
     }
+}
+
+private struct CustomFoodsFilterKey: Equatable {
+    let segment: CustomFoodsSegment
+    let query: String
+    let count: Int
+    let firstID: UUID?
+    let firstName: String?
 }

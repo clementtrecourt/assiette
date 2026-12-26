@@ -71,7 +71,7 @@ struct FoodIconPickerSheet: View {
     private var current: String? { FoodIconOverrides.shared.icon(for: item.id) }
 
     private var icons: [String] {
-        let all = FoodEmojiMatcher.pickerIcons.filter { FoodEmojiMatcher.hasAsset($0) }
+        let all = FoodEmojiMatcher.availablePickerIcons
         let words = FoodEmojiMatcher.tokens(of: query)
         guard !words.isEmpty else { return all }
         return all.filter { icon in
@@ -177,7 +177,7 @@ struct FoodIconPickerSheet: View {
     private func loadIllustrations(for text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty {
-            try? await Task.sleep(for: .milliseconds(180)) // debounce typing
+            try? await Task.sleep(for: .milliseconds(60)) // debounce typing
             if Task.isCancelled { return }
         }
         let search = trimmed.isEmpty ? item.name : trimmed
@@ -266,14 +266,32 @@ struct EditableFoodIcon: View {
 extension FoodEmojiMatcher {
     /// Every bundled icon in picker order: food rules first (grouped by category), then the
     /// remaining assets.
-    static var pickerIcons: [String] {
+    static let pickerIcons: [String] = {
         var seen = Set<String>()
         return (ruleIcons + extraIcons.map(\.0)).filter { seen.insert($0).inserted }
-    }
+    }()
+
+    /// Bundled icons verified to exist in the asset catalog, computed once.
+    static let availablePickerIcons: [String] = pickerIcons.filter { hasAsset($0) }
+
+    /// Precomputed normalized search terms per icon so typing in the picker does no tokenization.
+    private static let pickerSearchTerms: [String: [String]] = {
+        let extraByIcon = Dictionary(extraIcons, uniquingKeysWith: { a, b in a + " " + b })
+        var out: [String: [String]] = [:]
+        out.reserveCapacity(pickerIcons.count)
+        for icon in pickerIcons {
+            var terms = tokens(of: icon.replacingOccurrences(of: "_", with: " "))
+            if let words = ruleWords[icon] { terms += words }
+            if let extra = extraByIcon[icon] { terms += tokens(of: extra) }
+            out[icon] = terms
+        }
+        return out
+    }()
 
     /// Normalised words a search can match: the rule heads (French + English) and the
     /// asset name.
     static func searchTerms(for icon: String) -> [String] {
+        if let cached = pickerSearchTerms[icon] { return cached }
         var terms = tokens(of: icon.replacingOccurrences(of: "_", with: " "))
         terms += ruleWords[icon] ?? []
         if let extra = extraIcons.first(where: { $0.0 == icon }) {

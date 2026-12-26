@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -122,6 +123,8 @@ struct FoodIconView: View {
     var body: some View {
         let emoji = displayedFluent
         let image = emoji == nil ? (cachedImage ?? (loadedKey == taskKey ? loadedImage : nil)) : nil
+        // Only schedule the async task when nothing is available synchronously.
+        let pendingKey: String? = (emoji == nil && image == nil) ? taskKey : nil
         // Bare icon, no tile (MacroFactor-style lists).
         ZStack {
             if let emoji {
@@ -144,8 +147,9 @@ struct FoodIconView: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-        .task(id: taskKey) {
-            await load(key: taskKey)
+        .task(id: pendingKey) {
+            guard let key = pendingKey else { return }
+            await load(key: key)
         }
     }
 
@@ -297,23 +301,23 @@ actor FoodIconLoader {
         return FoodIconLoadResult(image: image, notFound: false)
     }
 
-    /// Decodes the webp and redraws it once at the display size (smooth scrolling: no
-    /// per-frame scaling of the 192 px source).
+    /// Decodes and downscales the webp in one ImageIO pass off the main thread, forcing immediate
+    /// decompression so Core Animation never stalls on first composite.
     private static func decode(_ data: Data, pixelSide: Int) -> UIImage? {
-        guard let source = UIImage(data: data), source.size.width > 0, source.size.height > 0 else {
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
             return nil
         }
-        let side = CGFloat(pixelSide)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
-        let ratio = min(side / source.size.width, side / source.size.height)
-        let drawSize = CGSize(width: source.size.width * ratio, height: source.size.height * ratio)
-        let origin = CGPoint(x: (side - drawSize.width) / 2, y: (side - drawSize.height) / 2)
-        return renderer.image { _ in
-            source.draw(in: CGRect(origin: origin, size: drawSize))
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixelSide,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return nil
         }
+        return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
     }
 }
 
@@ -386,13 +390,7 @@ enum FoodEmojiMatcher {
 
     /// Lowercased, accent-free, singular tokens: "Œufs durs" -> ["oeuf", "dur"].
     static func tokens(of text: String) -> [String] {
-        let lowered = text.lowercased()
-            .replacingOccurrences(of: "œ", with: "oe")
-            .replacingOccurrences(of: "æ", with: "ae")
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        return lowered
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
+        FoodDatabase.tokens(of: text)
             .map { $0 == "pates" ? "pasta" : singular($0) }
     }
 

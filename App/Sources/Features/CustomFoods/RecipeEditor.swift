@@ -426,6 +426,7 @@ private struct RecipeIngredientPicker: View {
             selected = item
         } label: {
             FoodRowView(item: item, grams: 100)
+                .equatable()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -446,7 +447,7 @@ private struct RecipeIngredientPicker: View {
         }
         isSearching = true
         // Debounce: a newer query cancels this task.
-        try? await Task.sleep(nanoseconds: 250_000_000)
+        try? await Task.sleep(nanoseconds: 50_000_000)
         guard !Task.isCancelled else { return }
         let foods = await FoodDatabase.shared.searchAsync(text, limit: 40)
         guard !Task.isCancelled else { return }
