@@ -120,30 +120,6 @@ struct ProgramWizardView: View {
             ToolNote(split.isValid ? "Glucides : \(Formatters.number(split.carbs, maxFractionDigits: 1)) %."
                                    : "Le total des protéines et des lipides doit être compris entre 0 et 100 %.")
                 .padding(.top, 10)
-        case .targets: manual.calories >= 500 && manual.protein >= 0 && manual.carbs >= 0 && manual.fat >= 0
-        default: true
-        }
-    }
-
-    // MARK: Steps
-
-    @ViewBuilder
-    private var content: some View {
-        switch page {
-        case .intro:
-            EmptyView()
-        case .style:
-            question("Quel style de programme préférez-vous ?")
-            options(CoachingMode.allCases, selection: $mode) { ($0.systemImage, $0.label, $0.detail) }
-        case .split:
-            question("Comment répartir vos macros ?")
-            targetField("Protéines (%)", value: $split.protein)
-            targetField("Lipides (%)", value: $split.fat)
-            if split.isValid {
-                Text("Glucides · \(Formatters.number(split.carbs, maxFractionDigits: 1)) %")
-            } else {
-                Text("Le total des protéines et des lipides doit être compris entre 0 et 100 %.")
-            }
         case .targets:
             question("Quels objectifs souhaitez-vous fixer ?")
             fields {

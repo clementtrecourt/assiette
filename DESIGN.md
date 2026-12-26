@@ -35,6 +35,27 @@ assets, logo, illustrations or text.
 Primary buttons and the "+" tab: white fill (`accent`) with near-black content (`onAccent`).
 Selected chip/segment: white fill, black text. Numbers always `.monospacedDigit()`.
 
+## Building blocks (`Shared/Kit.swift`)
+One component per job. A screen picks from this list and never draws its own version.
+
+| job | component |
+|---|---|
+| filled button | `AppButtonStyle` (primary, secondary, destructive); `PinnedButton` at the bottom of a page |
+| section title | `SectionTitle`; `FormHeader` / `FormFooter` in a list. Never a small uppercase label |
+| settings or editor page | `Form` or `List` + `.appForm()`, rows + `.formRow()` |
+| editable value / read-only value | `FieldRow` / `InfoRow`, with a colored dot for a nutrient |
+| food in a list | `FoodRowView` |
+| choice between 2 to 4 options / filters | `ToolSegments` / `Chip` |
+| filter a list | `SearchField`, `.searchHeader()` |
+| page opened over the app | `ToolPage` (title on the left, close on the right) |
+| pushed page | system bar: centered 18 pt title, chevron without text |
+| editor bar | `EditorToolbar` (leave on the left, save on the right), `KeyboardToolbar` above a number pad |
+| bottom panel | `InsightSheetHeader`, `PanelRow`, `.appSheet()` |
+| multi-step flow | `FlowIntro`, `GoalFlowHeader`, `FlowQuestion`, `ProgramWizardOptionCard` |
+
+One screen per job too: the goal is edited in `GoalFlowView`, the program in `ProgramWizardView`, the
+nutrients of a day are in `DashboardNutrientsView`, wherever they are opened from.
+
 ## Navigation
 Tabs: **Accueil · Journal · + · Programme · Profil**. "+" opens the shortcuts sheet
 (Scanner, Rechercher, Rapide, Recettes, then Pesée, Eau). Accueil, Journal and Programme

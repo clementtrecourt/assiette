@@ -547,6 +547,8 @@ final class LiveCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegat
     var hasTorch: Bool { device?.hasTorch ?? false }
 
     func start() {
+        // The permission dialog would cover the screenshots.
+        guard !DemoSupport.isDemo else { return }
         wantsRunning = true
         Task { @MainActor in
             switch AVCaptureDevice.authorizationStatus(for: .video) {
