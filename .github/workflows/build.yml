@@ -16,7 +16,7 @@ on:
         description: macOS machine
         default: macos-15-intel
       shots:
-        description: Only the screenshots whose name matches this pattern, or one robot class; for bench, the commit to compare with (none: only where the time goes)
+        description: Only the screenshots whose name matches this pattern, or one robot class; for bench, the commit to compare with (without it, only shows where the time goes)
         default: ""
 
 concurrency:
