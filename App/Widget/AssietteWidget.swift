@@ -24,7 +24,8 @@ private struct RemainingProvider: TimelineProvider {
 
     private func entry(_ date: Date) -> RemainingEntry {
         let feed = WidgetFeed.read()
-        return RemainingEntry(date: date, target: feed?.target ?? 0, left: feed?.left(at: date, taps: WidgetTap.all()))
+        return RemainingEntry(date: date, target: feed.map { Calendar.current.isDate($0.day, inSameDayAs: date) ? $0.target : $0.nextDay.kcal } ?? 0,
+                              left: feed?.left(at: date, taps: WidgetTap.all()))
     }
 }
 

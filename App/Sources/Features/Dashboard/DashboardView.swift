@@ -92,7 +92,7 @@ private struct DashboardContent: View {
         let totals = NutrientValues.sum(todayEntries.map(\.nutrients))
         let targets = DashboardTargets(profile: profile, day: today, overrides: overrides)
         let goal = DashboardGoalProgress.compute(profile: profile, checkIns: checkIns,
-                                                 weights: weights, snapshot: snapshot)
+                                                 weights: weights, snapshot: snapshot, goalStart: PlanStore.shared.plan.goalStart)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {

@@ -350,12 +350,12 @@ enum DashboardInsights {
         }
     }
 
-    /// Mean of `value(day)` over the logged, complete days of the last `count` days (today included
-    /// in the window but never counted, its log is not finished).
+    /// Mean of `value(day)` over the logged days among the last `count` complete ones: today, whose log
+    /// is not finished, comes on top of them (as in `CoachingSnapshot.averageIntake`).
     static func average(_ days: [InsightBalanceDay], lastDays count: Int, today: Date,
                         value: (InsightBalanceDay) -> Double) -> Double?
     {
-        let first = today.startOfDay.adding(days: -(count - 1)).startOfDay
+        let first = today.startOfDay.adding(days: -count).startOfDay
         let values = days.filter { $0.date >= first && !$0.isPartial && $0.intake != nil }.map(value)
         guard !values.isEmpty else { return nil }
         return values.reduce(0, +) / Double(values.count)

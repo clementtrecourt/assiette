@@ -33,6 +33,9 @@ struct OnboardingView: View {
     @State private var fat: Double = 70
     @State private var fiber: Double = 30
     @State private var waterMl: Double = 2000
+    /// Last computed values: the fields only follow the calculation while they still hold them.
+    @State private var computedFiber: Double = 30
+    @State private var computedWaterMl: Double = 2000
 
     @State private var showImporter = false
     @State private var errorMessage: String?
@@ -374,7 +377,7 @@ struct OnboardingView: View {
                         Toggle("Définir un poids cible", isOn: $hasTargetWeight.animation())
                             .font(Theme.headline)
                         if hasTargetWeight {
-                            Stepper(value: $targetWeightKg, in: 30...250, step: 0.5) {
+                            Stepper(value: $targetWeightKg, in: goal == .lose ? 30...max(30, weightKg - 0.5) : min(250, weightKg + 0.5)...250, step: 0.5) {
                                 Text("\(Formatters.number(targetWeightKg, maxFractionDigits: 1)) kg")
                                     .font(Theme.font(20, .medium, relativeTo: .title3))
                                     .monospacedDigit()
@@ -394,11 +397,17 @@ struct OnboardingView: View {
             }
             .padding(.bottom, 16)
         }
-        .onChange(of: goal) {
-            // Propose a sensible target weight in the chosen direction.
-            if goal == .lose { targetWeightKg = max(30, (weightKg - 5).rounded()) }
-            if goal == .gain { targetWeightKg = min(250, (weightKg + 5).rounded()) }
+        .onChange(of: goal) { proposeTarget() }
+        .onAppear {
+            // Back from a corrected weight, the target may be on the wrong side of it.
+            if goal == .lose ? targetWeightKg >= weightKg : targetWeightKg <= weightKg { proposeTarget() }
         }
+    }
+
+    /// A sensible target weight in the chosen direction.
+    private func proposeTarget() {
+        if goal == .lose { targetWeightKg = max(30, (weightKg - 5).rounded()) }
+        if goal == .gain { targetWeightKg = min(250, (weightKg + 5).rounded()) }
     }
 
     private var rateHint: String {
@@ -475,8 +484,11 @@ struct OnboardingView: View {
         protein = t.protein
         carbs = t.carbs
         fat = t.fat
-        fiber = GoalCalculator.fiberTarget(calories: t.calories)
-        waterMl = GoalCalculator.waterTarget(weightKg: weightKg)
+        let newFiber = GoalCalculator.fiberTarget(calories: t.calories), newWater = GoalCalculator.waterTarget(weightKg: weightKg)
+        if fiber == computedFiber { fiber = newFiber }
+        if waterMl == computedWaterMl { waterMl = newWater }
+        computedFiber = newFiber
+        computedWaterMl = newWater
     }
 
     // MARK: - Finish / restore

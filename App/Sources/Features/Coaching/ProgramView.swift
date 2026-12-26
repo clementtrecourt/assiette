@@ -589,6 +589,11 @@ private struct ProgramContent: View {
             segments.append(ProgramGoalSegment(goal: profile.goal, start: start, end: nil,
                                                startKg: startKg, endKg: nil))
         }
+        // Same direction as before, but a new goal.
+        if let new = PlanStore.shared.plan.goalStart, new.goal == profile.goalRaw, let day = EngineDayKey.date(new.day),
+           let last = segments.last, day > last.start.startOfDay {
+            segments.append(ProgramGoalSegment(goal: profile.goal, start: day, end: nil, startKg: new.kg, endKg: nil))
+        }
         for index in segments.indices {
             if index + 1 < segments.count {
                 segments[index].end = segments[index + 1].start

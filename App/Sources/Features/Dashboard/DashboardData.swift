@@ -81,12 +81,15 @@ struct DashboardGoalProgress {
     var remainingKg: Double { abs(targetKg - currentKg) }
     var isReached: Bool { fraction >= 0.999 }
 
+    /// What is left to lose or gain from `kg`: 0 at the goal weight and past it.
+    func distance(from kg: Double) -> Double { max(0, targetKg < startKg ? kg - targetKg : targetKg - kg) }
+
     /// Nil without a goal weight, or in maintenance.
     /// - Parameters:
     ///   - checkIns: sorted by date, ascending.
     ///   - weights: sorted by date, ascending.
     static func compute(profile: UserProfile?, checkIns: [CoachingCheckIn], weights: [WeightEntry],
-                        snapshot: CoachingSnapshot) -> DashboardGoalProgress?
+                        snapshot: CoachingSnapshot, goalStart: AssiettePlan.GoalStart? = nil) -> DashboardGoalProgress?
     {
         guard let profile, profile.goal != .maintain, let target = profile.targetWeightKg else { return nil }
         let current = snapshot.trendKg ?? weights.last?.kg ?? profile.weightKg
@@ -100,7 +103,11 @@ struct DashboardGoalProgress {
 
         let startDate: Date
         var startKg: Double?
-        if let startCheckIn {
+        if let goalStart, goalStart.goal == profile.goalRaw, let day = EngineDayKey.date(goalStart.day),
+           day >= startCheckIn?.date.startOfDay ?? .distantPast {
+            startDate = day
+            startKg = goalStart.kg
+        } else if let startCheckIn {
             startDate = startCheckIn.date
             startKg = startCheckIn.trendKg ?? startCheckIn.scaleKg
         } else if let first = weights.first {

@@ -159,6 +159,8 @@ struct InsightLineChart: View {
 
     var body: some View {
         let domain = yDomain
+        // A week or month average is dated from the first day of its period, which may be earlier.
+        let startDate = min(startDate, points.first?.date ?? startDate)
         Chart {
             ForEach(points) { point in
                 AreaMark(x: .value("Jour", point.date),
@@ -258,6 +260,7 @@ struct InsightBalanceChart: View {
         let values = bars.map(\.value) + line.map(\.value)
         let top = max((values.max() ?? 2000) * 1.08, 500)
         let bottom = fitToData ? max(((values.min() ?? 0) * 0.8 / 100).rounded(.down) * 100, 0) : 0
+        let startDate = min(startDate, line.first?.date ?? startDate)
         let halfUnit: TimeInterval = averaging == .daily ? 12 * 3600 : (averaging == .weekly ? 3.5 * 86400 : 15 * 86400)
 
         Chart {

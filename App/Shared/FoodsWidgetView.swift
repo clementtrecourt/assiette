@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import WidgetKit
 
 /// Runs in the widget's process, app closed: it only leaves a file for the app to collect.
 struct LogFromWidgetIntent: AppIntent {
@@ -13,6 +14,8 @@ struct LogFromWidgetIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         if let food = WidgetFeed.read()?.foods[key] { try WidgetTap.cycle(food) }
+        // The system redraws the widget that was touched, not the one that shows what is left.
+        WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }

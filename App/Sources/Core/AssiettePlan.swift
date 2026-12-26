@@ -33,6 +33,16 @@ struct AssiettePlan: Codable, Equatable, Sendable {
         }
     }
 
+    /// Where the current goal starts from. The program history cannot tell: two losses in a row look
+    /// like a single one there.
+    struct GoalStart: Codable, Equatable, Sendable {
+        var day: String
+        var kg: Double
+        /// `WeightGoal` raw value.
+        var goal: String
+    }
+
+    var goalStart: GoalStart?
     var carryEnabled = true
     /// First day of the first week that uses the balance: older days keep the target they had.
     var carrySince: String?
@@ -56,6 +66,7 @@ struct AssiettePlan: Codable, Equatable, Sendable {
     /// Lenient, so a field added later (or missing from a server edit) never drops the rest.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        goalStart = try? c.decodeIfPresent(GoalStart.self, forKey: .goalStart)
         carryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .carryEnabled)) ?? true
         carrySince = try? c.decodeIfPresent(String.self, forKey: .carrySince)
         datedTargets = (try? c.decodeIfPresent([String: Int].self, forKey: .datedTargets)) ?? [:]

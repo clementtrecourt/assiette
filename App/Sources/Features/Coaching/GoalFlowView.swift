@@ -89,8 +89,25 @@ struct GoalFlowView: View {
             if page == .summary {
                 PinnedButton(title: "Terminer", background: Theme.raised, action: save)
             } else {
-                PinnedButton(title: "Suivant", isEnabled: page != .type || goal != nil, background: Theme.raised, action: next)
+                PinnedButton(title: "Suivant", isEnabled: canContinue, background: Theme.raised, action: next)
             }
+        }
+    }
+
+    /// A weight on the wrong side of today's is not a goal: progress and dates would make no sense.
+    private var isTargetPossible: Bool {
+        switch chosenGoal {
+        case .lose: targetKg < currentKg
+        case .gain: targetKg > currentKg
+        case .maintain: true
+        }
+    }
+
+    private var canContinue: Bool {
+        switch page {
+        case .type: goal != nil
+        case .target: isTargetPossible
+        default: true
         }
     }
 
@@ -174,6 +191,13 @@ struct GoalFlowView: View {
                 .frame(height: 84)
                 .padding(.horizontal, -16)
                 .padding(.top, 12)
+            if !isTargetPossible {
+                Text(chosenGoal == .lose ? "Choisissez un poids sous votre poids actuel, \(CoachingFormat.kg(currentKg))."
+                                         : "Choisissez un poids au-dessus de votre poids actuel, \(CoachingFormat.kg(currentKg)).")
+                    .font(Theme.callout)
+                    .foregroundStyle(Theme.fat)
+                    .padding(.top, 10)
+            }
             if chosenGoal != .maintain {
                 FlowQuestion("Quel rythme visez-vous ?")
                     .padding(.top, 40)
@@ -284,6 +308,9 @@ struct GoalFlowView: View {
 
     private func save() {
         let g = chosenGoal
+        if isNew || g != profile.goal {
+            PlanStore.shared.plan.goalStart = .init(day: EngineDayKey.string(.now), kg: currentKg, goal: g.rawValue)
+        }
         profile.goal = g
         if g != .maintain, ratePercent > 0 {
             profile.weeklyRatePercent = ratePercent
@@ -642,6 +669,8 @@ struct GoalRateEditor: View {
         .frame(maxWidth: .infinity)
         .onAppear { refreshTexts(except: nil) }
         .onChange(of: ratePercent) { _, _ in refreshTexts(except: focused) }
+        // The rate is kept within its limits: once the field is left, it shows the one kept.
+        .onChange(of: focused) { _, field in refreshTexts(except: field) }
     }
 
     private var slider: some View {

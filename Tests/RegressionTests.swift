@@ -84,6 +84,22 @@ final class RegressionTests: XCTestCase {
                        preferences.weekCalories(average: 2600)[5])
     }
 
+    func testANewGoalInTheSameDirectionStartsFromZero() throws {
+        let profile = UserProfile()
+        profile.goal = .lose
+        profile.targetWeightKg = 75
+        let old = CoachingCheckIn(date: Date.now.adding(days: -200), kindRaw: "program")
+        old.goalRaw = WeightGoal.lose.rawValue
+        old.trendKg = 90
+        var snapshot = CoachingSnapshot()
+        snapshot.trendKg = 80
+        let start = AssiettePlan.GoalStart(day: EngineDayKey.string(.now), kg: 80, goal: WeightGoal.lose.rawValue)
+        let progress = try XCTUnwrap(DashboardGoalProgress.compute(profile: profile, checkIns: [old], weights: [], snapshot: snapshot, goalStart: start))
+        XCTAssertEqual(progress.fraction, 0)
+        XCTAssertEqual(progress.distance(from: 74), 0, "past the goal, nothing is left")
+        XCTAssertEqual(progress.distance(from: 77), 2)
+    }
+
     /// Going from one quantity to the next must not lose the way back.
     func testLeavingTheKeypadForSomethingElseStillOffersToUndo() {
         let state = AppState()

@@ -51,10 +51,11 @@ struct WidgetFeedModifier: ViewModifier {
 
     /// Changes with the journal, the targets and the day.
     private var signature: String {
-        let target = profiles.first?.targets(on: .now, overrides: overrides).calories ?? 0
+        let target = profiles.first?.targets(on: .now, overrides: overrides)
+        let macros = ([.calories] + Theme.macroOrder).map { String(target?.value($0) ?? 0) }.joined(separator: ",")
         let today = Date.now.startOfDay
         let eaten = entries.filter { $0.day >= today }.reduce(0) { $0 + $1.nutrients.calories }
-        return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(eaten)|\(target)|\(EngineDayKey.string(.now))"
+        return "\(entries.count)|\(entries.reduce(0) { $0 + $1.grams })|\(eaten)|\(macros)|\(EngineDayKey.string(.now))"
     }
 
     func body(content: Content) -> some View {

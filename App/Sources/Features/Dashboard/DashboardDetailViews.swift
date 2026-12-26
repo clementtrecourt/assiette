@@ -386,7 +386,7 @@ struct DashboardGoalDetail: View {
         let steps = DashboardInsights.goalSteps(progress: progress, snapshot: snapshot, scale: scale,
                                                 useTrend: useTrend, today: today)
         let currentKg = useTrend ? progress.currentKg : (weights.last?.kg ?? progress.currentKg)
-        let distance = abs(currentKg - progress.targetKg)
+        let distance = progress.distance(from: currentKg)
         let duration = max(InsightCalendar.days(from: progress.startDate, to: today), 0)
         let eta: Date? = weeklyRateKg > 0.01 ? today.adding(days: Int((distance / weeklyRateKg * 7).rounded())) : nil
         let awayColor = useTrend ? Theme.weight : Theme.goalAway
