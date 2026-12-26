@@ -65,6 +65,39 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(week[2].result.target, 2300)
     }
 
+    func testPastDaysKeepTheirHighAndLowTargets() throws {
+        let monday = try XCTUnwrap(EngineDayKey.date("2030-01-07"))
+        var preferences = ProgramPreferences()
+        preferences.distribution = .shift
+        preferences.highDays = [5, 6]
+        preferences.shiftPercent = 20
+        let profile = UserProfile()
+        profile.calorieTarget = 2600
+        let before = CoachingCheckIn(date: monday.adding(days: -7), kindRaw: "weekly")
+        before.calorieTarget = 2500
+        let now = CoachingCheckIn(date: monday.adding(days: 2), kindRaw: "weekly")
+        now.calorieTarget = 2600
+        let history = TargetHistory([before, now])
+        XCTAssertEqual(history.calories(on: monday, profile: profile, preferences: preferences, overrides: WeekdayCalorieTargets()),
+                       preferences.weekCalories(average: 2500)[0])
+        XCTAssertEqual(history.calories(on: monday.adding(days: 5), profile: profile, preferences: preferences, overrides: WeekdayCalorieTargets()),
+                       preferences.weekCalories(average: 2600)[5])
+    }
+
+    /// Going from one quantity to the next must not lose the way back.
+    func testLeavingTheKeypadForSomethingElseStillOffersToUndo() {
+        let state = AppState()
+        var left: [String] = []
+        for id in ["a", "b"] {
+            var session = KeypadSession(id: id, label: { _, _ in "" }, onChange: { _, _ in })
+            session.onLeave = { left.append(id) }
+            state.openKeypad(session)
+        }
+        XCTAssertEqual(left, ["a"])
+        state.closeKeypad()
+        XCTAssertEqual(left, ["a", "b"])
+    }
+
     func testCountdownAnnouncesTheDayTheCheckInIsReallyDue() throws {
         // Friday 11 January 2030, check-in done by hand, usual day Monday.
         let friday = try XCTUnwrap(EngineDayKey.date("2030-01-11"))

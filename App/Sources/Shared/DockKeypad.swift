@@ -17,6 +17,8 @@ struct KeypadSession {
     var alternative: (String, Bool) -> String? = { _, _ in nil }
     var onChange: (String, Bool) -> Void
     var onClose: () -> Void = {}
+    /// The keypad goes away, by its own key or because something else takes its place.
+    var onLeave: () -> Void = {}
 
     /// Session on a quantity in grams. `onGrams` gets nil when everything is erased.
     static func grams(id: String, name: String, unit: String, usual: Double, current: Double?,
@@ -163,6 +165,7 @@ struct DockKeypad: View {
         let closing = session
         withAnimation(.quick) { session = nil }
         closing?.onClose()
+        closing?.onLeave()
     }
 
     private func key<Label: View>(accessibility: String, isSide: Bool, action: @escaping () -> Void,

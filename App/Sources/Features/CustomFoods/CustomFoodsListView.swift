@@ -159,7 +159,7 @@ struct CustomFoodsListView: View {
             Button {
                 sheet = isPicking ? .log(food.item) : .edit(food)
             } label: {
-                FoodRowView(item: food.item)
+                FoodRowView(item: food.item, grams: isPicking ? QuickLog.usualGrams(of: food.item) : nil)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -180,7 +180,7 @@ struct CustomFoodsListView: View {
             undo = nil
             return
         }
-        let item = food.item, grams = item.defaultGrams
+        let item = food.item, grams = QuickLog.usualGrams(of: item)
         let entry = QuickLog.add(item, grams: grams, at: pickContext ?? .now, in: context)
         logged[id] = entry
         withAnimation(.quick) {

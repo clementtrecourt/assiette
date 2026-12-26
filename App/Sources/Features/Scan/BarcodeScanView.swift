@@ -168,8 +168,9 @@ struct BarcodeScanView: View {
     private var scannerIsActive: Bool {
         guard cameraState == .ready, scannerAppeared, scenePhase == .active,
               detailItem == nil, itemToLog == nil, editorRequest == nil, !showManualEntry,
-              // Another code passing in front of the camera must not cut a quantity being typed.
-              keypad == nil
+              // Another code passing in front of the camera must not cut a quantity being typed. Until the
+              // first digit the camera already looks for the next product.
+              keypad?.digits.isEmpty != false
         else { return false }
         switch mode {
         case .barcode: return phase == .scanning
@@ -202,7 +203,7 @@ struct BarcodeScanView: View {
                     mode: mode,
                     isActive: scannerIsActive,
                     handle: captureHandle,
-                    onCode: { code, isTapped in handle(code: code, force: isTapped) },
+                    onCode: { code, isTapped in handle(code: code, force: isTapped && !isLogged(code)) },
                     onUnavailable: { cameraState = .unavailable }
                 )
                 .id(mode)
@@ -335,7 +336,10 @@ struct BarcodeScanView: View {
             )
         case .chain(let chain):
             ScanChainCard(chain: chain, keypad: $keypad,
-                          onPortion: { setQuantity($0) },
+                          onPortion: {
+                              keypad = nil
+                              setQuantity($0)
+                          },
                           onQuantity: { openKeypad(usual: chain.grams ?? chain.item.defaultGrams) },
                           onDetail: { detailItem = chain.item },
                           onUndo: undoChain)
@@ -517,6 +521,11 @@ struct BarcodeScanView: View {
         lookupTask?.cancel()
         phase = .searching(code: code, step: "Base OpenNutrition")
         lookupTask = Task { await lookup(code) }
+    }
+
+    /// Touching the product just logged must not log it again.
+    private func isLogged(_ code: String) -> Bool {
+        chain?.entryID != nil && chain.map { Self.normalizedBarcode($0.code) == Self.normalizedBarcode(code) } == true
     }
 
     private func rescan() {

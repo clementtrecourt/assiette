@@ -85,6 +85,7 @@ struct GoalFlowView: View {
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
+            .keyboardBar { ProfileKeyboard.dismiss() }
             if page == .summary {
                 PinnedButton(title: "Terminer", background: Theme.raised, action: save)
             } else {
@@ -641,12 +642,6 @@ struct GoalRateEditor: View {
         .frame(maxWidth: .infinity)
         .onAppear { refreshTexts(except: nil) }
         .onChange(of: ratePercent) { _, _ in refreshTexts(except: focused) }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("OK") { focused = nil }
-            }
-        }
     }
 
     private var slider: some View {

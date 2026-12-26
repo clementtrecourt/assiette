@@ -376,7 +376,10 @@ struct TargetHistory {
         let start = day.startOfDay
         if let last = checkIns.last, start < last.date.startOfDay,
            let inEffect = checkIns.last(where: { $0.date.startOfDay <= start }), inEffect.calorieTarget > 0 {
-            return inEffect.targets(on: day, preferences: preferences, overrides: overrides).calories
+            // The recorded values are those of an average day: high and low days apply on top.
+            return preferences.dayTargets(weekday: CoachingFormat.mondayIndex(of: day), calories: inEffect.calorieTarget,
+                                          protein: inEffect.proteinTarget, carbs: inEffect.carbsTarget,
+                                          fat: inEffect.fatTarget, overrides: overrides, on: day).calories
         }
         return profile.targets(on: day, preferences: preferences, overrides: overrides).calories
     }

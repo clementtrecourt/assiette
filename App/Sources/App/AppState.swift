@@ -86,8 +86,9 @@ final class AppState {
 
     /// Closes without running `onClose`, which stands for the user pressing the close key.
     func closeKeypad() {
-        guard keypad != nil else { return }
+        guard let closing = keypad else { return }
         withAnimation(.quick) { keypad = nil }
+        closing.onLeave()
     }
 
     /// Opens the add sheet. Without a context: the journal's selected day, now.

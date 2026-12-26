@@ -685,7 +685,7 @@ struct TodayDayContent: View {
                                           usual: before, current: before) { grams in
             QuickLog.setGrams(grams ?? before, of: id, in: context)
         }
-        session.onClose = { offerQuantityBack(id, before: before) }
+        session.onLeave = { offerQuantityBack(id, before: before) }
         appState.openKeypad(session)
     }
 

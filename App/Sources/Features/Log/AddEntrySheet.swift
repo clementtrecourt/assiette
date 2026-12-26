@@ -845,7 +845,9 @@ struct AddEntrySheet: View {
     /// The food comes from the journal or a favourite: its values may be old.
     private func appear() {
         caretOn = true
-        if entry == nil { item = QuickLog.current(item, in: modelContext) }
+        guard entry == nil else { return }
+        let latest = QuickLog.current(item, in: modelContext)
+        if latest != item { replaceItem(latest) }
     }
 
     /// "Modifier": edits the custom food or the recipe itself, otherwise creates a food prefilled from
@@ -855,11 +857,15 @@ struct AddEntrySheet: View {
         if editedCustomFood?.isRecipe == true { showRecipeEditor = true } else { showCustomEditor = true }
     }
 
-    /// The quantity stays, in grams: the new food may not have the same portion.
     private func take(_ food: CustomFood) {
-        let kept = grams
-        item = food.item
         isCorrected = true
+        replaceItem(food.item)
+    }
+
+    /// The quantity stays, in grams: the new food may not have the same portion.
+    private func replaceItem(_ latest: FoodItem) {
+        let kept = grams
+        item = latest
         if let kept {
             let quantity = AddEntrySheet.initialQuantity(grams: kept, item: item)
             unit = quantity.unit

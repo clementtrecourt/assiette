@@ -56,6 +56,12 @@ enum QuickLog {
         try? context.save()
     }
 
+    /// Quantity proposed for a food: the last one, else a serving (or 100 g).
+    static func usualGrams(of item: FoodItem) -> Double {
+        let last = UserDefaults.standard.double(forKey: "lastGrams.\(item.id)")
+        return last > 0 ? last : item.defaultGrams
+    }
+
     /// Same key as the quantity screen, which proposes it next time.
     private static func remember(_ grams: Double, for item: FoodItem) {
         guard item.source != .quickAdd else { return }

@@ -26,6 +26,8 @@ struct FoodSearchView: View {
     @Query(FoodSearchView.recentDescriptor) private var recentEntries: [JournalEntry]
     /// Bumped by the add flow after "Continuer": empties the field for the next food.
     private let restarts: Int
+    /// Bumped when the quantity screen is left without logging: the keyboard comes back if it was up.
+    private let returns: Int
     /// Entries of the last 30 days, for "Souvent à 9 h".
     @Query private var monthEntries: [JournalEntry]
     @Query(sort: \CustomFood.name) private var customFoods: [CustomFood]
@@ -59,16 +61,17 @@ struct FoodSearchView: View {
 
     /// Embedded in the add sheet: no navigation bar; `onLogged` closes the sheet,
     /// `onQuickAdd` switches to the quick add mode.
-    init(embeddedIn context: LogContext, restarts: Int = 0, onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
-        self.init(context: context, isSheet: true, isEmbedded: true, restarts: restarts, onLogged: onLogged, onQuickAdd: onQuickAdd)
+    init(embeddedIn context: LogContext, restarts: Int = 0, returns: Int = 0, onLogged: @escaping () -> Void, onQuickAdd: @escaping () -> Void) {
+        self.init(context: context, isSheet: true, isEmbedded: true, restarts: restarts, returns: returns, onLogged: onLogged, onQuickAdd: onQuickAdd)
     }
 
-    private init(context: LogContext, isSheet: Bool, isEmbedded: Bool, restarts: Int = 0,
+    private init(context: LogContext, isSheet: Bool, isEmbedded: Bool, restarts: Int = 0, returns: Int = 0,
                  onLogged: (() -> Void)?, onQuickAdd: (() -> Void)?) {
         self.initialContext = context
         self.isSheet = isSheet
         self.isEmbedded = isEmbedded
         self.restarts = restarts
+        self.returns = returns
         self.onLogged = onLogged
         self.onQuickAdd = onQuickAdd
         _context = State(initialValue: context)
@@ -222,7 +225,13 @@ struct FoodSearchView: View {
             isSearchFocused = true
         }
         .onChange(of: initialContext) { _, newValue in context = newValue }
+        .onChange(of: returns) { _, _ in
+            guard refocusAfterSheet else { return }
+            refocusAfterSheet = false
+            isSearchFocused = true
+        }
         .onChange(of: restarts) { _, _ in
+            refocusAfterSheet = false
             query = ""
             isSearchFocused = true
         }

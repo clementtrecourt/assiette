@@ -214,6 +214,8 @@ struct RootView: View {
                 appState.showingShortcuts = false
                 appState.rollOver(returnsToToday: true)
             }
+            // Opening the control centre also makes the app inactive, then active again.
+            if phase == .active { leftAt = nil }
             guard phase == .active, !DemoSupport.isDemo else { return }
             Task { await updates.checkIfStale() }
         }

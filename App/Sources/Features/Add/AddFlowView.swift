@@ -65,6 +65,7 @@ struct AddFlowView: View {
     /// Nutrients of the quantity typed on that screen, previewed in the header.
     @State private var pending: AddEntryPending?
     @State private var restarts = 0
+    @State private var returns = 0
 
     init(request: AddFlowRequest) {
         self.request = request
@@ -111,7 +112,10 @@ struct AddFlowView: View {
                 if let openedItem {
                     // MF: no grabber on the quantity screen, its "< title" row sits right under the panel top.
                     AddEntrySheet(item: openedItem, context: context, onLogged: { close() },
-                                  onBack: { withAnimation(.quick) { self.openedItem = nil } },
+                                  onBack: {
+                                      withAnimation(.quick) { self.openedItem = nil }
+                                      returns += 1
+                                  },
                                   onContinue: {
                                       withAnimation(.quick) { self.openedItem = nil }
                                       restarts += 1
@@ -142,7 +146,7 @@ struct AddFlowView: View {
         case .scan:
             BarcodeScanView(context: context, onLogged: { close() }, embedded: true)
         case .search:
-            FoodSearchView(embeddedIn: context, restarts: restarts,
+            FoodSearchView(embeddedIn: context, restarts: restarts, returns: returns,
                            onLogged: { close() },
                            onQuickAdd: { mode = .quick })
         case .ai:

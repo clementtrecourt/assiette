@@ -71,6 +71,7 @@ struct ProgramWizardView: View {
                 }
                 .id(page)
                 .scrollIndicators(.hidden)
+                .keyboardBar { ProfileKeyboard.dismiss() }
                 PinnedButton(title: isSummary ? "Terminer" : "Suivant", isEnabled: canContinue, background: Theme.raised) {
                     if isSummary { finish() } else { page = pages[step + 1] }
                 }
